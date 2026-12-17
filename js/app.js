@@ -1,0 +1,458 @@
+import { EXERCISES } from './core/exercises.js';
+import { CURRICULUM } from './core/curriculum.js';
+import { pathLength } from './core/geometry.js';
+import * as P from './core/progress.js';
+import { Pad } from './ui/pad.js';
+
+const KEY = 'freehands.v1';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------------------------------------------------------------- state
+let state = load();
+function load() {
+  try { const t = localStorage.getItem(KEY); return t ? P.deserialize(t) : P.freshState(); }
+  catch { return P.freshState(); }
+}
+function save() {
+  try { localStorage.setItem(KEY, P.serialize(state)); }
+  catch (e) {
+    // Out of space: drop the oldest sketch thumbnails and try again.
+    if (state.sketches.length > 10) { state.sketches.splice(0, 10); save(); }
+    else console.warn('save failed', e);
+  }
+}
+
+// ---------------------------------------------------------------- nav
+let view = 'today';
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+function show(v) {
+  view = v;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'view-' + v));
+  ({ today: renderToday, curriculum: renderCurriculum, sketchbook: renderSketchbook, workshop: renderWorkshop })[v]();
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- Today
+let todayPlan = null;
+function renderToday() {
+  todayPlan = P.planSession(state);
+  const nSessions = state.sessions.filter(s => s.done).length;
+  const el = $('#view-today');
+  const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  el.innerHTML = `
+    <div class="hero">
+      <div>
+        <div class="muted small">${esc(date)}</div>
+        <h1>Today’s session</h1>
+        <div class="muted">About 15 minutes. ${nSessions ? `Session ${nSessions + 1}.` : 'Your first session sets your starting levels.'}</div>
+      </div>
+      <div class="start-row"><button class="primary" id="start">Start session</button></div>
+    </div>
+    <ol class="steps">
+      ${todayPlan.map((s, i) => `
+        <li class="step">
+          <div class="n">${i + 1}</div>
+          <div>
+            <div class="what">${esc(s.title)}${s.kind === 'sketch' ? ` <span class="muted">· ${s.prompt.minutes} min</span>` : ''}</div>
+            <div class="why">${esc(s.kind === 'sketch' ? s.prompt.text : s.why)}</div>
+          </div>
+          <div class="reps">${s.reps ? s.reps + ' reps' : ''}</div>
+        </li>`).join('')}
+    </ol>
+    <div class="cards">
+      ${['hand', 'technique'].map(tid => {
+        const track = CURRICULUM.tracks.find(t => t.id === tid);
+        const l = P.currentLesson(state, tid);
+        const prog = P.masteryProgress(state, l);
+        const ex = l.exercises[0];
+        const st = state.exercises[ex];
+        const th = st?.log?.length ? st.log.at(-1).threshold : null;
+        return `<div class="card"><div class="k">${esc(track.name)}</div><h3>${esc(l.name)}</h3>
+          <div class="muted small">${th == null ? 'Not started' : `Level ${th.toFixed(1)} of ${EXERCISES[ex].masteryLevel} to pass`}</div>
+          <div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div></div>`;
+      }).join('')}
+      <div class="card"><div class="k">Input</div><h3>${state.hasPen ? 'Apple Pencil' : 'Mouse, trackpad or finger'}</h3>
+        <div class="muted small">${state.hasPen ? 'Pressure and tilt recorded. Line weight lessons are on.' : 'Line weight lessons unlock when you draw with a Pencil.'}</div></div>
+    </div>`;
+  $('#start').onclick = () => runSession(todayPlan, { kind: 'session' });
+}
+
+// ---------------------------------------------------------------- Curriculum
+function renderCurriculum() {
+  const el = $('#view-curriculum');
+  const block = kind => CURRICULUM.tracks.filter(t => t.kind === kind).map(t => `
+    <div class="track">
+      <div class="kind">${kind === 'skill' ? 'Skill' : 'Subject'}</div>
+      <h2>${esc(t.name)}</h2>
+      <p>${esc(t.blurb)}</p>
+      <ul class="lessons">
+        ${t.lessons.map(l => {
+          const s = P.lessonStatus(state, t.id, l);
+          const label = { mastered: 'passed', current: 'current', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil' }[s];
+          const ex = l.exercises?.[0] && EXERCISES[l.exercises[0]];
+          const detail = ex ? `${esc(ex.ladder)} Pass when your level stays at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
+            : esc(l.plan || '');
+          const prog = l.status === 'live' ? P.masteryProgress(state, l) : 0;
+          return `<li><details><summary><span>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
+            ${detail ? `<div class="plan">${detail}</div>` : ''}
+            ${l.status === 'live' ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>` : ''}
+          </details></li>`;
+        }).join('')}
+      </ul>
+    </div>`).join('');
+  el.innerHTML = `
+    <h1>Curriculum</h1>
+    <p class="muted">Skills are trained with staircases and measured every rep. Subjects use those skills, with style built in as constraints and master copies. Each lesson unlocks the next once it holds across sessions.</p>
+    <div class="section-h"><h2>Skills</h2></div>
+    <div class="tracks">${block('skill')}</div>
+    <div class="section-h"><h2>Subjects and style</h2></div>
+    <div class="tracks">${block('subject')}</div>`;
+}
+
+// ---------------------------------------------------------------- Sketchbook
+function renderSketchbook() {
+  const el = $('#view-sketchbook');
+  const sk = [...state.sketches].reverse();
+  el.innerHTML = `<h1>Sketchbook</h1><p class="muted">Your free studies from Step 5, newest first.</p>
+    ${sk.length ? `<div class="sketches">${sk.map(s => `
+      <div class="sk"><img src="${s.thumb}" alt="">
+        <div class="meta"><div>${esc(s.prompt)}</div>
+        <div><span class="stars">${'★'.repeat(s.rating || 0)}${'☆'.repeat(5 - (s.rating || 0))}</span> · ${esc(s.date)}</div>
+        ${s.note ? `<div><em>${esc(s.note)}</em></div>` : ''}</div></div>`).join('')}</div>`
+      : `<div class="empty">Nothing yet. Finish a session to add your first study.</div>`}`;
+}
+
+// ---------------------------------------------------------------- Workshop
+function renderWorkshop() {
+  const el = $('#view-workshop');
+  el.innerHTML = `
+    <h1>Workshop</h1>
+    <p class="muted">Every exercise, its staircase and its history. Practise any exercise outside the daily plan.</p>
+    <div class="ex-grid">${Object.values(EXERCISES).map(ex => {
+      const e = state.exercises[ex.id];
+      const st = e?.stair ? P.getStair(state, ex.id) : null;
+      const th = st ? st.threshold() : null;
+      const log = e?.log || [];
+      return `<div class="ex" data-ex="${ex.id}">
+        <div class="row"><h3>${esc(ex.name)}</h3><span class="muted small">${st ? `level ${st.level.toFixed(2)} · threshold ${th.toFixed(2)} · ${st.trials.length} reps` : 'no reps yet'}</span></div>
+        <div class="ladder"><b>Harder means:</b> ${esc(ex.ladder)}</div>
+        <canvas class="trace"></canvas>
+        <div class="muted small">${log.length ? 'By session: ' + log.slice(-8).map(l => l.threshold.toFixed(1)).join(' → ') : 'Session thresholds appear here.'}
+          ${ex.needsPen && !state.hasPen ? ' · needs Apple Pencil' : ''}</div>
+        <div class="btns">
+          <button class="primary" data-act="practice" ${ex.needsPen && !state.hasPen ? 'disabled' : ''}>Practise 12 reps</button>
+          <button data-act="reset">Reset</button>
+        </div></div>`;
+    }).join('')}</div>
+
+    <div class="section-h"><h2>Settings</h2></div>
+    <div class="settings">
+      <label>Drawing hand <select id="set-hand"><option value="right">Right</option><option value="left">Left</option></select></label>
+      <label>Staircase target (share of reps you pass) <select id="set-target">
+        ${[0.7, 0.75, 0.8, 0.85].map(v => `<option value="${v}">${Math.round(v * 100)}%</option>`).join('')}</select></label>
+      <label>Auto-advance after feedback <input type="checkbox" id="set-auto"></label>
+      <label>Apple Pencil detected <span class="muted">${state.hasPen ? 'yes' : 'not yet'}</span></label>
+    </div>
+
+    <div class="section-h"><h2>Data</h2></div>
+    <div class="settings">
+      <div class="muted small">Everything is stored in this browser. Export to back up or move to the iPad app later.</div>
+      <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="d-export">Export JSON</button>
+        <label style="display:inline-flex"><button id="d-import-btn">Import JSON</button><input type="file" id="d-import" accept="application/json" hidden></label>
+        <button id="d-reset">Reset everything</button>
+      </div>
+    </div>`;
+
+  el.querySelectorAll('.ex').forEach(card => {
+    const id = card.dataset.ex;
+    drawTrace(card.querySelector('canvas'), id);
+    card.querySelector('[data-act=practice]').onclick = () =>
+      runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: 12, adaptive: true,
+        why: 'Free practice. Counts toward your staircase.' }], { kind: 'practice' });
+    const rb = card.querySelector('[data-act=reset]');
+    rb.onclick = () => {
+      if (rb.dataset.armed) { delete state.exercises[id]; save(); renderWorkshop(); }
+      else { rb.dataset.armed = 1; rb.textContent = 'Tap again to reset'; setTimeout(() => { delete rb.dataset.armed; rb.textContent = 'Reset'; }, 3000); }
+    };
+  });
+  $('#set-hand').value = state.settings.hand;
+  $('#set-target').value = String(state.settings.target);
+  $('#set-auto').checked = state.settings.autoAdvance;
+  $('#set-hand').onchange = e => { state.settings.hand = e.target.value; save(); };
+  $('#set-target').onchange = e => {
+    state.settings.target = +e.target.value;
+    Object.keys(state.exercises).forEach(id => { P.getStair(state, id).target = state.settings.target; });
+    save();
+  };
+  $('#set-auto').onchange = e => { state.settings.autoAdvance = e.target.checked; save(); };
+  $('#d-export').onclick = () => {
+    const blob = new Blob([P.serialize(state)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `freehands-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('#d-import-btn').onclick = () => $('#d-import').click();
+  $('#d-import').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { state = P.deserialize(await f.text()); save(); renderWorkshop(); }
+    catch { $('#d-import-btn').textContent = 'That file did not load'; }
+  };
+  const dr = $('#d-reset');
+  dr.onclick = () => {
+    if (dr.dataset.armed) { state = P.freshState(); save(); renderWorkshop(); }
+    else { dr.dataset.armed = 1; dr.textContent = 'Tap again: erases all progress'; setTimeout(() => { delete dr.dataset.armed; dr.textContent = 'Reset everything'; }, 3000); }
+  };
+}
+
+function drawTrace(cv, id) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const ex = EXERCISES[id];
+  const tr = (state.exercises[id]?.stair?.trials || []).slice(-160);
+  const maxL = 12, pad = { l: 26, r: 8, t: 8, b: 16 };
+  const X = i => pad.l + (tr.length > 1 ? i / (tr.length - 1) : 0.5) * (w - pad.l - pad.r);
+  const Y = L => pad.t + (1 - L / maxL) * (h - pad.t - pad.b);
+  g.font = '11px system-ui'; g.fillStyle = '#8d877a'; g.strokeStyle = '#e2dacb';
+  for (const L of [0, 4, 8, 12]) {
+    g.beginPath(); g.moveTo(pad.l, Y(L)); g.lineTo(w - pad.r, Y(L)); g.stroke();
+    g.fillText(String(L), 4, Y(L) + 4);
+  }
+  g.setLineDash([4, 4]); g.strokeStyle = '#b5532d';
+  g.beginPath(); g.moveTo(pad.l, Y(ex.masteryLevel)); g.lineTo(w - pad.r, Y(ex.masteryLevel)); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = '#b5532d'; g.fillText('pass', w - pad.r - 26, Y(ex.masteryLevel) - 4);
+  if (!tr.length) { g.fillStyle = '#8d877a'; g.fillText('Staircase trace appears after your first reps', pad.l + 8, h / 2); return; }
+  g.strokeStyle = '#23211d'; g.lineWidth = 1.2; g.beginPath();
+  tr.forEach((t, i) => i ? g.lineTo(X(i), Y(t.level)) : g.moveTo(X(i), Y(t.level))); g.stroke();
+  tr.forEach((t, i) => {
+    g.beginPath(); g.arc(X(i), Y(t.level), 2.6, 0, 2 * Math.PI);
+    if (t.pass) { g.fillStyle = '#23211d'; g.fill(); } else { g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#b23a2e'; g.stroke(); }
+  });
+  g.fillStyle = '#8d877a'; g.fillText(`last ${tr.length} reps`, pad.l + 2, h - 3);
+}
+
+// ---------------------------------------------------------------- Session runner
+const sessEl = $('#session');
+const S = { cancel: false, onStroke: null, onDone: null, onSkip: null, onTap: null, timer: 0, t0: 0, limit: 0, countdown: false };
+const pad = new Pad($('#pad'), {
+  penSeen: state.hasPen,
+  onPen: () => { state.hasPen = true; save(); },
+  onStrokeStart: () => { if (!S.t0) S.t0 = performance.now(); },
+  onStrokeEnd: s => S.onStroke?.(s),
+  onTapWhileDisabled: () => S.onTap?.(),
+});
+$('#t-undo').onclick = () => pad.undo();
+$('#t-clear').onclick = () => pad.clear();
+$('#t-done').onclick = () => S.onDone?.();
+$('#t-skip').onclick = () => S.onSkip?.();
+$('#s-exit').onclick = () => { S.cancel = true; [S.onDone, S.onSkip, S.onTap, S.onCancel].forEach(f => f?.('cancel')); };
+$('#s-fb').addEventListener('click', () => S.onTap?.());
+
+function tools({ undo = false, clear = false, done = false, skip = true, doneLabel = 'Done' }) {
+  $('#t-undo').hidden = !undo; $('#t-clear').hidden = !clear;
+  $('#t-done').hidden = !done; $('#t-skip').hidden = !skip;
+  $('#t-done').textContent = doneLabel;
+}
+function startTimer(limit, countdown = false) {
+  S.t0 = countdown ? performance.now() : 0; S.limit = limit; S.countdown = countdown;
+  clearInterval(S.timer);
+  const el = $('#s-timer');
+  S.timer = setInterval(() => {
+    if (!S.t0) { el.textContent = limit ? `${limit.toFixed(limit < 10 ? 1 : 0)}s` : ''; el.classList.remove('late'); return; }
+    const t = (performance.now() - S.t0) / 1000;
+    if (countdown) {
+      const left = Math.max(0, limit - t);
+      el.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      el.classList.toggle('late', left === 0);
+    } else {
+      el.textContent = `${t.toFixed(1)} / ${limit.toFixed(limit < 10 ? 1 : 0)}s`;
+      el.classList.toggle('late', t > limit);
+    }
+  }, 100);
+}
+function stopTimer() { clearInterval(S.timer); $('#s-timer').textContent = ''; }
+
+function card(html) {
+  const c = $('#s-card'); c.innerHTML = `<div class="inner">${html}</div>`; c.hidden = false; return c;
+}
+function hideCard() { $('#s-card').hidden = true; }
+function setBrief(title, hint, meta = '') { $('#s-title').textContent = title; $('#s-hint').textContent = hint; $('#s-meta').textContent = meta; }
+function setSteps(steps, cur) {
+  $('#s-steps').innerHTML = steps.map((s, i) =>
+    `<li class="${i < cur ? 'done' : i === cur ? 'cur' : ''}"><span>${i + 1}. ${esc(s.kind === 'sketch' ? 'Free study' : s.title.split(':')[0])}</span></li>`).join('');
+}
+
+// One waiter at a time. A finish from a stale waiter (e.g. an old auto-advance timer)
+// must not clear the handlers of the current one.
+let waitToken = 0;
+function waitFor(setup) {
+  const token = ++waitToken;
+  return new Promise(res => {
+    let done = false;
+    const finish = v => {
+      if (done) return;
+      done = true;
+      if (token === waitToken) S.onStroke = S.onDone = S.onSkip = S.onTap = S.onCancel = null;
+      res(v);
+    };
+    S.onCancel = () => finish('cancel');
+    setup(finish);
+    if (S.cancel) finish('cancel');
+  });
+}
+
+async function runSession(steps, { kind }) {
+  S.cancel = false;
+  const sid = 's' + Date.now();
+  const used = new Set(), warmed = new Set();
+  const before = new Set(CURRICULUM.tracks.flatMap(t => t.lessons.filter(l => l.status === 'live' && P.isMastered(state, l)).map(l => l.id)));
+  sessEl.hidden = false;
+  document.body.style.overflow = 'hidden';
+  pad.resize(); pad.clear(); pad.setGuides([]);
+  let completed = true;
+
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    setSteps(steps, i);
+    tools({ skip: false });
+    setBrief(step.title, '', `Step ${i + 1} of ${steps.length}`);
+    pad.clear(); pad.setGuides([]); pad.enabled = false;
+    const ex = step.exercise && EXERCISES[step.exercise];
+    card(`<div class="muted">Step ${i + 1} of ${steps.length}</div><h2>${esc(step.title)}</h2>
+      <p>${esc(step.kind === 'sketch' ? step.prompt.text : (ex ? ex.verb + ' ' : '') + step.why)}</p>
+      ${step.kind === 'sketch' ? `<p class="small">${step.prompt.minutes} minutes, but there is no hard stop.</p>` : step.reps ? `<p class="small">${step.reps} reps</p>` : ''}
+      <button class="primary" id="go">Begin</button>`);
+    const go = await waitFor(fin => { $('#go').onclick = () => fin('go'); });
+    hideCard();
+    if (go === 'cancel') { completed = false; break; }
+    const r = step.kind === 'sketch' ? await runSketch(step, sid) : await runDrills(step, sid, used, warmed);
+    if (r === 'cancel') { completed = false; break; }
+  }
+
+  stopTimer();
+  for (const id of used) P.recordSessionThreshold(state, id, sid);
+  if (kind === 'session') state.sessions.push({ sid, date: new Date().toISOString().slice(0, 10), done: completed, exercises: [...used] });
+  save();
+  const nowMastered = CURRICULUM.tracks.flatMap(t => t.lessons.filter(l => l.status === 'live' && P.isMastered(state, l)));
+  const newly = nowMastered.filter(l => !before.has(l.id));
+
+  setSteps(steps, steps.length);
+  tools({ skip: false });
+  pad.clear(); pad.setGuides([]);
+  pad.enabled = false;
+  setBrief(completed ? 'Session complete' : 'Session ended', '', '');
+  const rows = [...used].map(id => {
+    const ex = EXERCISES[id], st = P.getStair(state, id);
+    const log = state.exercises[id].log;
+    const today = st.sessionThreshold(sid), prev = log.length > 1 ? log[log.length - 2].threshold : null;
+    const tr = st.trials.filter(t => t.session === sid);
+    const pc = tr.length ? Math.round(100 * tr.filter(t => t.pass).length / tr.length) : 0;
+    const delta = prev == null ? '' : ` (${today - prev >= 0 ? '+' : ''}${(today - prev).toFixed(1)})`;
+    return `<div class="r"><div><b>${esc(ex.name)}</b><div class="small muted">${tr.length} reps, ${pc}% passed</div></div>
+      <div>level ${today == null ? '–' : today.toFixed(1)}${delta}<span class="muted"> / ${ex.masteryLevel}</span></div></div>`;
+  }).join('');
+  card(`<h2>${completed ? 'Done for today' : 'Saved what you did'}</h2>
+    ${newly.length ? `<div class="big">Passed: ${newly.map(l => esc(l.name)).join(', ')}</div><p>The next lesson is unlocked.</p>` : ''}
+    <div class="sum">${rows || '<div class="muted">No scored reps this time.</div>'}</div>
+    <button class="primary" id="close">Close</button>`);
+  S.cancel = false;
+  await waitFor(fin => { $('#close').onclick = () => fin('close'); S.onCancel = () => fin('close'); });
+  hideCard();
+  sessEl.hidden = true;
+  document.body.style.overflow = '';
+  show(view);
+}
+
+async function runDrills(step, sid, used, warmed) {
+  for (let k = 0; k < step.reps; k++) {
+    if (S.cancel) return 'cancel';
+    const id = step.exercise || step.exercises[Math.floor(Math.random() * step.exercises.length)];
+    const ex = EXERCISES[id];
+    const st = P.getStair(state, id);
+    if (step.adaptive && !warmed.has(id)) { if (st.trials.length) st.warmStart(1.5); warmed.add(id); }
+    const level = step.adaptive ? st.level : Math.max(0, st.threshold() - 1.5);
+    const spec = ex.generate(level, pad.W, pad.H, { hand: state.settings.hand });
+    window.__freehandsSpec = spec; // for automated tests
+
+    pad.clear(); pad.setGuides(spec.guides); pad.enabled = true;
+    $('#s-fb').hidden = true;
+    setBrief(ex.name, spec.hint, `${k + 1} / ${step.reps} · level ${level.toFixed(1)}`);
+    tools({ undo: ex.multiStroke, clear: ex.multiStroke, done: ex.multiStroke, skip: true });
+    startTimer(spec.maxDur ?? spec.timeLimit);
+
+    const res = await waitFor(fin => {
+      S.onStroke = s => {
+        if (ex.multiStroke) return;
+        if (pathLength(s) < 8) { pad.undo(); return; } // a tap, not a stroke
+        fin('stroke');
+      };
+      S.onDone = () => { if (pad.strokes.length) fin('done'); };
+      S.onSkip = () => fin('skip');
+    });
+    stopTimer();
+    if (res === 'cancel') return 'cancel';
+    if (res === 'skip') continue;
+
+    const result = ex.score(pad.strokes, spec);
+    if (step.adaptive) {
+      st.update(result.pass, { session: sid, err: +(+result.err).toFixed(4), kind: step.kind });
+      used.add(id);
+    }
+    save();
+    pad.enabled = false;
+    pad.setFeedback({ overlay: result.overlay, pointDev: ex.multiStroke ? null : result.pointDev });
+    const fb = $('#s-fb');
+    const next = step.adaptive ? (result.pass ? 'harder next' : 'easier next') : 'warm-up';
+    fb.innerHTML = `<div class="verdict ${result.pass ? 'pass' : 'miss'}">${result.pass ? '✓ Pass' : '✗ Miss'} <span class="muted small">· ${next}</span></div>
+      <div class="chips">${result.metrics.map(m => `<span class="chip ${m.info ? 'info' : m.ok ? '' : 'no'}">${esc(m.label)}: ${esc(m.value)}</span>`).join('')}</div>
+      <div class="tap">Tap to continue</div>`;
+    fb.hidden = false;
+    const r2 = await waitFor(fin => {
+      S.onTap = () => fin('tap');
+      if (state.settings.autoAdvance) setTimeout(() => fin('auto'), result.pass ? 1700 : 3000);
+    });
+    fb.hidden = true;
+    if (r2 === 'cancel') return 'cancel';
+  }
+  return 'ok';
+}
+
+async function runSketch(step, sid) {
+  const p = step.prompt;
+  pad.clear(); pad.setGuides([]); pad.enabled = true;
+  setBrief('Free study', p.text, '');
+  tools({ undo: true, clear: true, done: true, skip: true, doneLabel: 'Finish' });
+  startTimer(p.minutes * 60, true);
+  const r = await waitFor(fin => { S.onDone = () => fin('done'); S.onSkip = () => fin('skip'); });
+  stopTimer();
+  if (r === 'cancel') return 'cancel';
+  if (r === 'skip' || !pad.strokes.length) return 'ok';
+  pad.enabled = false;
+  const thumb = pad.thumbnail();
+  tools({ skip: false });
+  let rating = 0;
+  card(`<h2>How did that go?</h2><p>Rate it against what you were aiming for, not against other people.</p>
+    <div class="rate">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
+    <textarea id="note" placeholder="What would you do differently next time? (optional)"></textarea>
+    <button class="primary" id="savesk">Save to sketchbook</button>`);
+  document.querySelectorAll('.rate button').forEach(b => b.onclick = () => {
+    rating = +b.dataset.n;
+    document.querySelectorAll('.rate button').forEach(x => x.classList.toggle('on', +x.dataset.n <= rating));
+  });
+  const r2 = await waitFor(fin => { $('#savesk').onclick = () => fin('save'); });
+  const note = $('#note')?.value?.trim() || '';
+  hideCard();
+  state.sketches.push({ sid, date: new Date().toISOString().slice(0, 10), prompt: p.text, track: p.track, rating, note, thumb });
+  if (state.sketches.length > 120) state.sketches.splice(0, state.sketches.length - 120);
+  save();
+  return r2 === 'cancel' ? 'cancel' : 'ok';
+}
+
+show('today');
