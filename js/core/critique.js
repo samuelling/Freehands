@@ -66,13 +66,13 @@ export function buildRequest(work, model) {
     `Lessons you may recommend (id: name, track):\n${liveLessons().map(l => `${l.id}: ${l.name} (${l.track})`).join('\n')}`,
   ].filter(Boolean);
   content.push({ type: 'text', text: lines.join('\n\n') });
-  return { model, max_tokens: 1400, system: SYSTEM, messages: [{ role: 'user', content }] };
+  return { model, max_tokens: 4000, system: SYSTEM, messages: [{ role: 'user', content }] };
 }
 
 export function parseCritique(text) {
   const a = text.indexOf('{'), b = text.lastIndexOf('}');
   if (a < 0 || b < a) throw new Error('The critique came back in an unexpected form.');
-  const c = JSON.parse(text.slice(a, b + 1));
+  let c; try { c = JSON.parse(text.slice(a, b + 1)); } catch { throw new Error('The critique came back in an unexpected form (its JSON did not parse).'); }
   const ids = new Set(liveLessons().map(l => l.id));
   return {
     summary: String(c.summary || ''),

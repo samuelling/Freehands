@@ -202,7 +202,7 @@ export function buildTeacherRequest(state, { note = '', model, resolveProject, p
     imgs.length ? '' : 'There are no drawings yet.',
     'Write the next plan.',
   ].filter(Boolean).join('\n\n') });
-  return { model, max_tokens: 3000, system: TEACHER, messages: [{ role: 'user', content }] };
+  return { model, max_tokens: 8000, system: TEACHER, messages: [{ role: 'user', content }] };
 }
 
 const json = text => {
@@ -358,7 +358,7 @@ export function buildReviewRequest(state, { model, resolveProject }) {
   else if (finals.length) content.push({ type: 'text', text: `Studio project (${finals[0].date}):` }, img(finals[0].final));
   const rw = t.path ? `\n\nThe teacher rewrote the route on ${t.path.date} (why: ${t.path.why}):\n${t.path.stages.map((st, i) => `Stage ${i + 1}, ${st.name}: ${st.outcome} — ${st.lessons.join(', ')}`).join('\n')}${t.path.set_aside.length ? `\nSet aside: ${t.path.set_aside.join(', ')}` : ''}` : '\n\nThe route is the original Path.';
   content.push({ type: 'text', text: `Global goals and skills:\n${skillMapText()}${rw}\n\nThe record and the route:\n${JSON.stringify(data, null, 1)}\n\nReview the route.` });
-  return { model, max_tokens: 1600, system: EXAMINER, messages: [{ role: 'user', content }] };
+  return { model, max_tokens: 4000, system: EXAMINER, messages: [{ role: 'user', content }] };
 }
 
 export function parseReview(text) {

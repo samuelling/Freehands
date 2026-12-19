@@ -553,6 +553,10 @@ function renderWorkshop() {
         <button id="ck-save">Save key</button><button id="ck-test" ${claudeSettings.ready ? '' : 'disabled'}>Test</button><button id="ck-forget" ${claudeSettings.ready ? '' : 'disabled'}>Forget key</button>
         <span class="small muted" id="ck-status">${claudeSettings.ready ? 'Key saved.' : 'No key yet.'}</span>
       </div>
+      ${(() => { let r; try { r = JSON.parse(localStorage.getItem('freehands.lastReply') || 'null'); } catch { r = null; }
+        return r ? `<details class="small muted" style="margin-top:8px"><summary>Last reply from Claude (${esc(new Date(r.at).toLocaleString())})</summary>
+          <div>Model ${esc(r.model || '?')} · stopped: ${esc(r.stop || '?')} · parts: ${esc((r.blocks || []).join(', ') || 'none')} · ${r.text.length} characters</div>
+          <pre style="white-space:pre-wrap;max-height:220px;overflow:auto">${esc(r.text.slice(0, 1500))}</pre></details>` : ''; })()}
     </div>
 
     <div class="section-h"><h2>Dropbox sync</h2></div>

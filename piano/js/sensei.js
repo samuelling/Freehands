@@ -135,7 +135,7 @@ export function buildTeacherRequest(db, { note = '', model }) {
     `The record:\n${JSON.stringify(data, null, 1)}`,
     'Write the next plan.',
   ].join('\n\n');
-  return { model, max_tokens: 3500, system: TEACHER, messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
+  return { model, max_tokens: 8000, system: TEACHER, messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
 }
 
 const json = text => { const a = text.indexOf('{'), b = text.lastIndexOf('}'); if (a < 0 || b < a) throw new Error('The reply came back in an unexpected form.'); return JSON.parse(text.slice(a, b + 1)); };
@@ -219,7 +219,7 @@ export function buildReviewRequest(db, { model }) {
     route_plans: t.plans.slice(-20).map(e => ({ date: e.date, headline: e.plan.headline, steps: e.plan.steps.map(s => s.kind + ':' + (s.id || s.pattern || s.piece || s.exercise || '')), rerouted: e.rerouted, sessions_run: (db.sessions || []).filter(s => s.planId === e.id).length })),
     previous_review: t.reviews.at(-1) ? { date: t.reviews.at(-1).date, on_track: t.reviews.at(-1).review.on_track, directives: t.reviews.at(-1).review.directives } : null };
   const text = `Global goals:\n${pathText(PIANO_PATH)}\n\n${r.original ? 'The route is the original.' : `The teacher rewrote the route on ${t.path.date} (why: ${t.path.why}):\n${pathText(r.stages)}`}\n\nThe record and the route:\n${JSON.stringify(data, null, 1)}\n\nReview the route.`;
-  return { model, max_tokens: 1600, system: EXAMINER, messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
+  return { model, max_tokens: 4000, system: EXAMINER, messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
 }
 export function parseReview(text) {
   const c = json(text);

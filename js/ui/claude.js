@@ -35,11 +35,25 @@ async function call(body) {
     else if (/workspace id/i.test(msg)) msg = 'That workspace ID was not accepted. Check it in Console → Settings → Workspaces.';
     throw new Error(r.status === 401 ? 'The API key was not accepted.' : r.status === 429 ? 'Rate limited by the API. Try again in a minute.' : msg);
   }
-  return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  // Keep the last raw reply on this device, to see what went wrong if it can't be read.
+  try { localStorage.setItem('freehands.lastReply', JSON.stringify({ at: new Date().toISOString(), model: body.model, stop: j.stop_reason, blocks: (j.content || []).map(c => c.type), text: text.slice(0, 6000) })); } catch { /* storage off */ }
+  if (j.stop_reason === 'refusal') throw new Error('Claude declined to answer this one.');
+  if (!text.trim()) throw new Error(j.stop_reason === 'max_tokens'
+    ? 'The reply ran out of room before it wrote anything (the model spent its budget thinking). Try again.'
+    : `The reply was empty (${j.stop_reason || 'no reason given'}). Try again.`);
+  if (j.stop_reason === 'max_tokens' && !/\}\s*(```)?\s*$/.test(text)) throw new Error('The reply was cut off before it finished. Try again.');
+  return text;
+}
+
+// One retry if the reply can't be read: the second answer is usually fine.
+async function twice(fn) {
+  try { return await fn(); }
+  catch (e) { if (/unexpected form|cut off|ran out of room|empty|JSON/i.test(e.message)) return fn(); throw e; }
 }
 
 export async function critique(work) {
-  return parseCritique(await call(buildRequest(work, claudeSettings.model)));
+  return twice(async () => parseCritique(await call(buildRequest(work, claudeSettings.model))));
 }
 
 // Cheap check that the key works: a one-word reply.
@@ -49,10 +63,10 @@ export async function testKey() {
 
 // The teacher's next plan, and the examiner's review of the route. See core/teacher.js.
 export async function askTeacher(state, opts) {
-  return parseTeacher(await call(buildTeacherRequest(state, { ...opts, model: claudeSettings.model })), state);
+  return twice(async () => parseTeacher(await call(buildTeacherRequest(state, { ...opts, model: claudeSettings.model })), state));
 }
 export async function askExaminer(state, opts) {
-  return parseReview(await call(buildReviewRequest(state, { ...opts, model: claudeSettings.model })));
+  return twice(async () => parseReview(await call(buildReviewRequest(state, { ...opts, model: claudeSettings.model }))));
 }
 
 // Any other caller (the piano teacher) builds its own request and parses the text itself.
