@@ -16,6 +16,7 @@ export function freshState() {
     sessions: [],  // {sid, date, steps: [...], done}
     sketches: [],  // {sid, date, prompt, track, rating, note, thumb}
     projects: [],  // {id, date, thumbs, final, rating, answers, next}
+    trials: { approved: {}, retired: {} }, // drop-in drills: lesson id -> date approved / retired
     hasPen: false,
   };
 }
@@ -40,8 +41,12 @@ export function recordSessionThreshold(state, id, sid) {
     pc: +(tr.filter(t => t.pass).length / tr.length).toFixed(2) });
 }
 
+// Drop-in drills are trials until approved: scored, but they count toward nothing.
+export const isTrial = (state, l) => !!l?.trial && !state.trials?.approved?.[l.id];
+export const isRetired = (state, l) => !!l?.trial && !!state.trials?.retired?.[l.id];
+
 export function isMastered(state, lesson) {
-  if (!lesson.exercises) return false;
+  if (!lesson.exercises || isTrial(state, lesson) || isRetired(state, lesson)) return false;
   return lesson.exercises.every(id => {
     const log = state.exercises[id]?.log || [];
     const last = log.slice(-MASTERY_SESSIONS);
@@ -71,13 +76,16 @@ const prereqsMet = (state, l) => open(state) || (l.requires || []).every(id => i
 // (skips pen-only lessons without a pen, and lessons whose prerequisites are not passed).
 export function currentLesson(state, trackId) {
   const track = CURRICULUM.tracks.find(t => t.id === trackId);
-  const usable = track.lessons.filter(l => l.status === 'live' && !l.studio && (!l.needsPen || state.hasPen || open(state)) && prereqsMet(state, l));
+  const usable = track.lessons.filter(l => l.status === 'live' && !l.studio && !isTrial(state, l) && !isRetired(state, l) && (!l.needsPen || state.hasPen || open(state)) && prereqsMet(state, l));
   return usable.find(l => !isMastered(state, l)) || usable[usable.length - 1] || null;
 }
 
 export function lessonStatus(state, trackId, lesson) {
   if (lesson.status !== 'live') return 'soon';
   if (lesson.studio) return 'studio';
+  if (isRetired(state, lesson)) return 'retired';
+  if (isTrial(state, lesson)) return 'trial';
+  if (lesson.trial) return isMastered(state, lesson) ? 'mastered' : prereqsMet(state, lesson) ? 'open' : 'locked'; // approved drop-in
   if (lesson.needsPen && !state.hasPen && !open(state)) return 'needs-pen';
   if (isMastered(state, lesson)) return 'mastered';
   if (!prereqsMet(state, lesson)) return 'locked';
@@ -124,7 +132,7 @@ export function pathStatus(state) {
   let current = null;
   const stages = PATH.map(st => {
     const lessons = st.lessons.map(lessonById).filter(Boolean);
-    const live = lessons.filter(l => l.status === 'live' && !l.studio);
+    const live = lessons.filter(l => l.status === 'live' && !l.studio && !isTrial(state, l) && !isRetired(state, l));
     const passed = live.filter(l => isMastered(state, l)).length;
     const projectsDone = st.projects.filter(id => state.projects.some(p => p.id === id)).length;
     const done = live.length > 0 && passed === live.length && projectsDone === st.projects.length;
@@ -158,6 +166,7 @@ export function deserialize(text) {
   const s = { ...freshState(), ...JSON.parse(text) };
   s.settings = { ...freshState().settings, ...s.settings };
   s.projects = s.projects || [];
-  if (s.teacher) s.teacher = { plan: null, plans: [], notebook: null, reviews: [], projects: [], pending: null, lastError: '', ...s.teacher };
+  s.trials = { approved: {}, retired: {}, ...(s.trials || {}) };
+  if (s.teacher) s.teacher = { plan: null, plans: [], notebook: null, reviews: [], projects: [], requests: [], builds: [], pending: null, lastError: '', ...s.teacher };
   return s;
 }

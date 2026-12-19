@@ -284,3 +284,8 @@ details.thist { margin: 10px 0 30px; } details.thist summary { cursor: pointer; 
 details.thist li { margin: 6px 0; }
 .tcard ul, .tcard ol { margin: 4px 0; }
 nav { flex-wrap: wrap; }
+.b-trial { background: var(--accent-soft); color: var(--accent); }
+.b-retired { background: var(--rule); color: var(--ink-3); text-decoration: line-through; }
+.trialnote { font-size: 13px; background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+.trialnote .btns { margin-top: 8px; display: flex; gap: 8px; }
+.lchip.s-trial { border-style: dashed; }

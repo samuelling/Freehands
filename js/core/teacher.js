@@ -25,7 +25,7 @@ const days = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12
 const r1 = x => Math.round(x * 10) / 10;
 
 export function freshTeacher() {
-  return { plan: null, plans: [], notebook: null, reviews: [], projects: [], pending: null, lastError: '' };
+  return { plan: null, plans: [], notebook: null, reviews: [], projects: [], requests: [], builds: [], pending: null, lastError: '' };
 }
 export function teacherOf(state) {
   if (!state.teacher) state.teacher = freshTeacher();
@@ -40,10 +40,10 @@ const started = (state, l) => P.isMastered(state, l) || (state.exercises[l.exerc
 export function usableLessons(state) {
   const open = !!state.settings.unlockAll;
   return CURRICULUM.tracks.flatMap(t => t.lessons.map((l, i) => ({ l: { ...l, track: t.id, trackName: t.name }, before: t.lessons.slice(0, i) })))
-    .filter(({ l, before }) => l.status === 'live' && l.exercises && !l.studio
+    .filter(({ l, before }) => l.status === 'live' && l.exercises && !l.studio && !P.isRetired(state, l)
       && (open || !l.needsPen || state.hasPen)
       && (open || (l.requires || []).every(id => P.isMastered(state, lessonById(id))))
-      && (open || before.filter(b => b.status === 'live' && b.exercises && !b.studio && (!b.needsPen || state.hasPen)).every(b => started(state, b))))
+      && (open || l.trial || before.filter(b => b.status === 'live' && b.exercises && !b.studio && (!b.needsPen || state.hasPen)).every(b => started(state, b))))
     .map(({ l }) => l);
 }
 
@@ -56,7 +56,7 @@ function skillRows(state) {
     const mastered = P.isMastered(state, l);
     return {
       lesson: l.id, name: l.name, track: l.trackName, tier: l.tier, pass_level: ex.masteryLevel,
-      status: P.lessonStatus(state, l.track, l), sessions: log.length,
+      status: P.lessonStatus(state, l.track, l), sessions: log.length, ...(l.trial ? { trial_drill_built: l.built?.date || null } : {}),
       recent_levels: log.slice(-6).map(e => `${e.date}: ${e.threshold} (${Math.round(e.pc * 100)}% pass, ${e.n} reps)`),
       gain_last4: gain, best: th.length ? Math.max(...th) : null, mastered,
       stalled: !mastered && last.length >= 4 && gain !== null && gain < 0.5,
@@ -113,7 +113,7 @@ export function skillMapText() {
   return PATH.map(st => `Stage ${st.id}, ${st.name}: ${st.outcome}\n` + st.lessons.map(id => {
     const l = L.find(x => x.id === id);
     if (!l) return '';
-    return `  ${l.id} — ${l.name} [${l.trackName}, tier ${l.tier}${l.status !== 'live' ? ', not built yet' : l.studio ? ', studio work, not a drill' : ''}]${l.requires ? ` requires ${l.requires.join(', ')}` : ''}`
+    return `  ${l.id} — ${l.name} [${l.trackName}, tier ${l.tier}${l.status !== 'live' ? ', not built yet' : l.studio ? ', studio work, not a drill' : l.trial ? ', new trial drill built from your request: assign it so the student can try it; it counts toward passing only once they approve it' : ''}]${l.requires ? ` requires ${l.requires.join(', ')}` : ''}`
       + (l.exercises ? `\n     drill: ${EXERCISES[l.exercises[0]].ladder}` : l.plan ? `\n     planned: ${l.plan}` : '');
   }).filter(Boolean).join('\n')
     + `\n  Studio projects: ${st.projects.map(id => { const p = PROJECTS.find(x => x.id === id); return `${id} (${p.title}: ${p.brief})`; }).join('; ')}`).join('\n\n');
@@ -182,6 +182,7 @@ export function buildTeacherRequest(state, { note = '', model, resolveProject })
     recent_projects: projects(state, resolveProject),
     projects_made: [...new Set(state.projects.map(p => p.id))],
     last_plan: t.plans.at(-1) ? { date: t.plans.at(-1).date, headline: t.plans.at(-1).plan.headline, follow_through: followThrough(state) } : null,
+    build_log: (t.builds || []).slice(-6).map(b => ({ date: b.date, built: (b.built || []).map(x => `${x.lesson}: ${x.name}`), declined: (b.declined || []).map(x => `${x.request}: ${x.reason}`) })),
     examiner_directives: review ? { date: review.date, verdict: review.review.on_track, directives: review.review.directives } : null,
   };
   const content = [];
@@ -258,6 +259,14 @@ export function adoptPlan(state, parsed, note = '') {
   if (parsed.plan.project?.created) { t.projects.push(parsed.plan.project.created); delete parsed.plan.project.created; }
   const entry = { id: 'p' + Date.now().toString(36), date: today(), note, plan: parsed.plan, dropped: parsed.dropped };
   t.notebook = parsed.notebook;
+  // Build requests accumulate across plans; the nightly build reads this ledger.
+  t.requests = t.requests || [];
+  for (const b of parsed.notebook.build_requests) {
+    const key = b.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const r = t.requests.find(x => x.key === key);
+    if (r) Object.assign(r, { what: b.what, why: b.why, last: today(), count: r.count + 1 });
+    else t.requests.push({ id: 'r' + Date.now().toString(36) + t.requests.length, key, title: b.title, what: b.what, why: b.why, first: today(), last: today(), count: 1 });
+  }
   t.plan = entry;
   t.plans.push(entry);
   if (t.plans.length > 60) t.plans.splice(0, t.plans.length - 60);
@@ -352,4 +361,23 @@ export function reviewDue(state) {
   if (!last) return true;
   return t.plans.length - last.plansSeen >= REVIEW_EVERY.plans || state.sessions.length - last.sessionsSeen >= REVIEW_EVERY.sessions
     || days(last.date, today()) >= REVIEW_EVERY.days;
+}
+
+// What the nightly build reads (teacher.json in Dropbox): the build requests with the context
+// to judge them, and which drills already exist. No drawings.
+export function teacherExport(state) {
+  const t = teacherOf(state);
+  return {
+    updated: new Date().toISOString(), app: 'Freehands',
+    path_stage: P.pathStatus(state).current, has_pencil: !!state.hasPen,
+    sessions: sessionStats(state),
+    requests: (t.requests || []).map(({ key, ...r }) => r),
+    notebook: t.notebook,
+    recent_plans: t.plans.slice(-5).map(e => ({ date: e.date, headline: e.plan.headline, drills: e.plan.drills.map(d => d.lesson), study: e.plan.study?.subject || null })),
+    latest_review: t.reviews.at(-1) || null,
+    skills: skillRows(state).map(({ recent_levels, ...r }) => r),
+    trial_drills: lessons().filter(l => l.trial).map(l => ({ lesson: l.id, name: l.name, built: l.built,
+      status: P.isRetired(state, l) ? 'retired' : P.isTrial(state, l) ? 'trial' : 'approved',
+      sessions: (state.exercises[l.exercises[0]]?.log || []).length })),
+  };
 }

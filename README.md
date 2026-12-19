@@ -87,3 +87,9 @@ Two loops run at different speeds. The fast loop is the app's: a staircase per e
 - **Examiner.** Every few weeks, an independent review of the route against the Path's global goals. It sees the record and the history of plans but not the teacher's notebook. Its directives bind the teacher's next plans.
 
 Plans are checked against what the app can run; anything else is dropped and shown. Offline, a plan request waits and is sent on reconnect.
+
+## Dropbox sync and the nightly build
+
+Workshop → Dropbox sync connects an app-folder Dropbox app (PKCE, no secret in the page; the refresh token stays in this browser and is never exported). After sessions the app writes `freehands-state.json` (full backup) and `teacher.json` (notebook, accumulated build requests, recent plans, skills, trial drills) to `/Apps/Freehands`, and reads `builds.json`.
+
+A nightly build reads the requests, builds at most two drills as drop-in modules in `js/drills/` (contract in `js/drills/README.md`), checks them with `node tests/drills.test.mjs`, pushes, and records what it built or declined in `builds.json`. The teacher sees that log. New drills are **trials**: scored and assignable, but they count toward passing only after you approve them on the Path.

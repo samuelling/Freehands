@@ -94,3 +94,7 @@ export const WHY_STUDIO = {
   scored: 'Not scored. You rate it against your own aim, and you can ask Claude for a critique.',
   later: 'Each stage ends in projects like this; repeats show then and now side by side.',
 };
+
+// Drop-in drills bring their own.
+import { DRILLS } from '../drills/index.js';
+for (const d of DRILLS) if (d.why && !WHY[d.lesson.id]) WHY[d.lesson.id] = d.why;

@@ -134,6 +134,16 @@ export const PATH = [
 
 // Free-study prompts for Step 5. Each pairs a subject with a technique constraint,
 // so the free drawing also practises a way of marking, not just a thing.
+// Drop-in drills (js/drills/) join their track and stage as trials.
+import { DRILLS } from '../drills/index.js';
+for (const d of DRILLS) {
+  const t = CURRICULUM.tracks.find(x => x.id === d.lesson.track);
+  if (!t || t.lessons.some(l => l.id === d.lesson.id)) continue;
+  t.lessons.push({ ...d.lesson, status: 'live', trial: true, built: d.built, exercises: [d.exercise.id] });
+  const st = PATH.find(x => x.id === d.lesson.stage);
+  if (st && !st.lessons.includes(d.lesson.id)) st.lessons.push(d.lesson.id);
+}
+
 export const PROMPTS = [
   { track: 'nature', demo: 'tree', text: 'A tree as one dark silhouette, no outline. Then add three lighter masses inside it.', minutes: 4 },
   { track: 'nature', demo: 'rock', text: 'A rock: draw it as flat planes only, like it was carved. Hatch the planes facing away from the light.', minutes: 4 },

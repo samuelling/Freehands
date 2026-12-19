@@ -192,6 +192,11 @@ function notan(W, H) {
 
 export const DEMOS = { notan, lines, ellipses, curves, weight, hatching, crosshatch, angles, proportion, shapecopy, perspective };
 
+// Drop-in drills get the same building blocks for their demos.
+import { DRILLS } from '../drills/index.js';
+export const KIT = { G, Cap, Hv, K, O, V, Wt, C, dot, ln, poly, rect, mix, ink, taper, rad, ell };
+for (const d of DRILLS) if (!DEMOS[d.exercise.id] && d.demo) DEMOS[d.exercise.id] = (W, H) => d.demo(W, H, KIT);
+
 // ---------------------------------------------------------------- free-study demos
 // Authored on a 100 × 62.5 grid. Each shows the order of construction: big shapes
 // first, then what sits on them (artists start global; beginners start with details).

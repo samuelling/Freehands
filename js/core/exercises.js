@@ -712,3 +712,7 @@ export const notan = {
 };
 
 export const EXERCISES = { lines, ellipses, curves, weight, hatching, angles, proportion, shapecopy, perspective, crosshatch, notan };
+
+// Drop-in drills (js/drills/). Core exercises win on an id clash.
+import { DRILLS } from '../drills/index.js';
+for (const d of DRILLS) if (!EXERCISES[d.exercise.id]) EXERCISES[d.exercise.id] = d.exercise;

@@ -4,6 +4,7 @@ import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
 import { MODELS, liveLessons } from './core/critique.js';
 import { claudeSettings, critique, testKey, askTeacher, askExaminer } from './ui/claude.js';
 import * as T from './core/teacher.js';
+import { dropbox, connect as dbxConnect, finishConnect, upload, download, disconnect as dbxDisconnect } from './ui/dropbox.js';
 import { DEMOS, promptDemo } from './core/demos.js';
 import { WHY, WHY_STAGE, WHY_STEP, WHY_STUDIO } from './core/why.js';
 import { DemoPlayer } from './ui/demo.js';
@@ -22,6 +23,7 @@ function load() {
   catch { return P.freshState(); }
 }
 function save() {
+  queueSync();
   try { localStorage.setItem(KEY, P.serialize(state)); }
   catch (e) {
     // Out of space: drop the oldest sketch thumbnails and try again.
@@ -278,13 +280,15 @@ function renderCurriculum() {
       <ul class="lessons">
         ${t.lessons.map(l => {
           const s = P.lessonStatus(state, t.id, l);
-          const label = { mastered: 'passed', current: 'current', open: 'open', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil', studio: 'in studio' }[s];
+          const label = { mastered: 'passed', current: 'current', open: 'open', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil', studio: 'in studio', trial: 'trial', retired: 'retired' }[s];
           const exId = l.exercises?.[0], ex = exId && EXERCISES[exId];
           const detail = ex ? `<b>Harder means:</b> ${esc(ex.ladder)} Pass when your level holds at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
             : esc(l.plan || '');
           const prog = l.status === 'live' ? P.masteryProgress(state, l) : 0;
-          return `<li><details data-ex="${exId || ''}"><summary><span><i class="tier t${l.tier}" title="${TIERS[l.tier]}"></i>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
+          return `<li><details data-ex="${exId || ''}" data-lid="${l.id}"><summary><span><i class="tier t${l.tier}" title="${TIERS[l.tier]}"></i>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
             ${ex ? `<canvas class="demo sm"></canvas><div class="demo-cap sm"></div>` : ''}
+            ${l.trial ? `<div class="trialnote">${s === 'retired' ? 'Retired: your teacher will not assign it.' : s === 'trial' ? `New drill, built on ${esc(l.built?.date || '')}${l.built?.request ? ` from your teacher’s request “${esc(l.built.request)}”` : ''}. It is scored, but counts toward passing only once you approve it. Try it a few times first.` : 'Approved: it counts toward passing.'}
+              <div class="btns">${s === 'trial' ? `<button data-approve="${l.id}">Approve</button>` : ''}${s !== 'retired' ? `<button data-retire="${l.id}">Retire</button>` : `<button data-unretire="${l.id}">Bring back</button>`}</div></div>` : ''}
             ${whyHTML(WHY[l.id])}
             ${detail ? `<div class="plan">${detail}</div>` : ''}
             ${ex ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
@@ -335,6 +339,10 @@ function renderCurriculum() {
     });
   });
   el.querySelectorAll('[data-try]').forEach(b => b.onclick = () => practise(b.dataset.try, 8));
+  const keepOpen = id => { show('curriculum'); const d = $(`#view-curriculum [data-lid="${id}"]`); if (d) d.open = true; };
+  el.querySelectorAll('[data-approve]').forEach(b => b.onclick = () => { state.trials.approved[b.dataset.approve] = today(); save(); keepOpen(b.dataset.approve); });
+  el.querySelectorAll('[data-retire]').forEach(b => b.onclick = () => { state.trials.retired[b.dataset.retire] = today(); delete state.trials.approved[b.dataset.retire]; save(); keepOpen(b.dataset.retire); });
+  el.querySelectorAll('[data-unretire]').forEach(b => b.onclick = () => { delete state.trials.retired[b.dataset.unretire]; save(); keepOpen(b.dataset.unretire); });
   el.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => runProject(projBy(b.dataset.proj)));
 }
 function practise(id, reps) {
@@ -528,6 +536,18 @@ function renderWorkshop() {
       </div>
     </div>
 
+    <div class="section-h"><h2>Dropbox sync</h2></div>
+    <div class="settings">
+      <div class="muted small">Keeps a copy of your progress, drawings and your teacher’s notes in your Dropbox, in its own app folder (/Apps/Freehands). A nightly build reads your teacher’s requests from there and adds new drills, as trials. It syncs after sessions while the app is open.</div>
+      ${dropbox.connected ? `<div class="small">Connected. ${dropbox.lastSync ? 'Last sync ' + esc(new Date(dropbox.lastSync).toLocaleString()) + '.' : 'Not synced yet.'}</div>
+        <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button id="dx-sync">Sync now</button><button id="dx-restore">Restore from Dropbox</button><button id="dx-off">Disconnect</button>
+          <span class="small muted" id="dx-status"></span></div>`
+      : `<label>Dropbox app key <input type="text" id="dx-key" value="${esc(dropbox.appKey)}" placeholder="from dropbox.com/developers/apps" autocomplete="off" spellcheck="false"></label>
+        <div class="small muted">The app’s redirect URI must be exactly <code>${esc(dropbox.redirectUri())}</code></div>
+        <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="primary" id="dx-connect">Connect Dropbox</button><span class="small muted" id="dx-status"></span></div>`}
+    </div>
+
     <div class="section-h"><h2>Data</h2></div>
     <div class="settings">
       <div class="muted small">Everything is stored in this browser. Export to back up or move to the iPad app later.</div>
@@ -586,6 +606,23 @@ function renderWorkshop() {
     claudeSettings.key = v; $('#ck-key').value = ''; renderWorkshop(); drainQueue();
   };
   $('#ck-forget').onclick = () => { claudeSettings.key = ''; renderWorkshop(); };
+  const dxs = t => { const e = $('#dx-status'); if (e) e.textContent = t; };
+  const dxc = $('#dx-connect');
+  if (dxc) dxc.onclick = async () => { dropbox.appKey = $('#dx-key').value; try { await dbxConnect(); } catch (e) { dxs(e.message); } };
+  const dxy = $('#dx-sync');
+  if (dxy) dxy.onclick = async () => { dxs('Syncing…'); const ok = await syncNow(true); dxs(ok ? 'Synced.' : syncError || 'Not synced.'); };
+  const dxr = $('#dx-restore');
+  if (dxr) dxr.onclick = async () => {
+    if (!dxr.dataset.armed) { dxr.dataset.armed = 1; dxr.textContent = 'Tap again: replaces this device’s progress'; return; }
+    dxs('Fetching…');
+    try {
+      const t = await download('/freehands-state.json');
+      if (!t) return dxs('No backup in Dropbox yet.');
+      state = P.deserialize(t); localStorage.setItem(KEY, P.serialize(state)); dxs('Restored.'); show('today');
+    } catch (e) { dxs(e.message); }
+  };
+  const dxo = $('#dx-off');
+  if (dxo) dxo.onclick = async () => { await dbxDisconnect(); renderWorkshop(); };
   $('#ck-test').onclick = async () => {
     if (!isOnline()) { $('#ck-status').textContent = 'Needs a connection and online mode.'; return; }
     $('#ck-status').textContent = 'Testing…';
@@ -642,6 +679,52 @@ function drawTrace(cv, id) {
 }
 
 // ---------------------------------------------------------------- Session runner
+// ---------------------------------------------------------------- Dropbox sync
+// Runs a few seconds after the last save, never during a session, only when online.
+let syncTimer = 0, syncing = false, syncError = '', lastPull = 0;
+function queueSync() {
+  if (!dropbox.connected) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 8000);
+}
+async function syncNow(force = false) {
+  if (!dropbox.connected || !isOnline() || syncing) return false;
+  if (!force && !sessEl.hidden) { syncTimer = setTimeout(() => syncNow(), 20000); return false; }
+  syncing = true;
+  try {
+    await upload('/freehands-state.json', P.serialize(state));
+    await upload('/teacher.json', JSON.stringify(T.teacherExport(state), null, 1));
+    await pullBuilds(true);
+    syncError = ''; return true;
+  } catch (e) { syncError = e.message; console.warn('sync', e); return false; }
+  finally { syncing = false; }
+}
+// The nightly build leaves notes in builds.json: show what is new, and tell the teacher.
+async function pullBuilds(force = false) {
+  if (!dropbox.connected || !isOnline() || (!force && Date.now() - lastPull < 10 * 60e3)) return;
+  lastPull = Date.now();
+  const text = await download('/builds.json').catch(() => null);
+  if (!text) return;
+  let runs; try { runs = JSON.parse(text).runs || []; } catch { return; }
+  const t = T.teacherOf(state), seen = new Set((t.builds || []).map(b => b.date + '|' + (b.built || []).map(x => x.lesson).join()));
+  const fresh = runs.filter(r => !seen.has(r.date + '|' + (r.built || []).map(x => x.lesson).join()));
+  t.builds = runs.slice(-20);
+  localStorage.setItem(KEY, P.serialize(state));
+  const built = fresh.flatMap(r => r.built || []);
+  const known = new Set(CURRICULUM.tracks.flatMap(x => x.lessons.map(l => l.id)));
+  if (built.length) {
+    const here = built.filter(b => known.has(b.lesson));
+    toast.build = Date.now();
+    toast(`New trial drill${built.length > 1 ? 's' : ''}: ${built.map(b => esc(b.name)).join(', ')}.` + (here.length < built.length ? ' Close and reopen the app to load it.' : ' <button id="toast-go">See it on the Path</button>'), 10000);
+    const g = $('#toast-go'); if (g) g.onclick = () => { $('#toast').hidden = true; show('curriculum'); };
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pullBuilds().catch(() => {}); });
+window.addEventListener('online', () => queueSync());
+finishConnect().then(ok => {
+  if (ok) { toast('Dropbox connected. Syncing…'); syncNow(true).then(r => { if (!r) toast(`Sync failed: ${esc(syncError)}`); else if (!(Date.now() - (toast.build || 0) < 3000)) toast('Synced to Dropbox.'); }); if (view === 'workshop') show('workshop'); }
+  else if (dropbox.connected) pullBuilds(true).catch(() => {});
+}).catch(e => toast(`Dropbox: ${esc(e.message)}`, 9000));
+
 const sessEl = $('#session');
 const S = { cancel: false, onStroke: null, onDone: null, onSkip: null, onTap: null, onDemo: null, timer: 0, t0: 0, limit: 0, countdown: false };
 let cardPlayer = null;
