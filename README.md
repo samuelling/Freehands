@@ -29,6 +29,8 @@ Freehands trains the hand, but the goal is an artist: someone who observes, desi
 
 **Critique.** With your own Anthropic API key (Workshop → Claude critique), any studio project or free study can get a teacher's critique from Claude: what works, the one to three things to work on and what to try, a response to your own reflection, then-and-now when there is an earlier attempt, an artist to look at, and up to two drills from your live lessons as buttons. The model sees the drawing, its thumbnails, the earlier attempt, the brief, the stage's goal and your reflection (`js/core/critique.js`). The key is kept in this browser's storage only, outside the progress export, and requests go straight from the browser to the Anthropic API.
 
+**Offline first.** Freehands is a single-user app for your own practice: no accounts, everything stored on the device. A service worker (`sw.js`) caches the app, so after one visit it runs with no connection, and it can be added to the home screen as an app. The only thing that ever goes online is a critique you ask for. Workshop → Mode switches between Online (critiques sent when you ask) and Offline (nothing leaves the device). Critiques asked for while offline, or with no connection, wait in a queue and are sent when you are back online.
+
 **Notan** (two-value design, after Arthur Wesley Dow) is the bridge from copying to designing: squint at a procedurally generated scene and scrub in the dark masses with a broad brush; scored by overlap with the scene's designed dark mass. Harder means more shapes, values closer to middle grey, more texture, less time.
 
 ## Curriculum

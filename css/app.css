@@ -228,3 +228,11 @@ img.final { display: block; max-width: 100%; max-height: 28vh; margin: 8px auto 
 .crit-slot { margin-top: 8px; }
 .small-btn { font-size: 13px; padding: 5px 12px; }
 .settings input[type=password] { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--rule); background: #fff; min-width: 0; flex: 1; max-width: 340px; }
+
+/* Online / offline */
+.netpill { margin-left: 8px; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; background: var(--ok-soft); color: var(--ok); border: none; white-space: nowrap; }
+.netpill.off { background: var(--rule); color: var(--ink-2); }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 14px; font-size: 14px; display: flex; gap: 10px; align-items: center; box-shadow: 0 8px 30px rgba(0,0,0,.2); max-width: calc(100% - 32px); }
+.toast[hidden] { display: none; }
+.toast button { background: var(--paper); color: var(--ink); border: none; padding: 5px 12px; font-size: 13px; }
+.crit-q { color: var(--ink-2); font-style: italic; }

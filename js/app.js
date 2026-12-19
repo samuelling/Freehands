@@ -181,6 +181,49 @@ function practise(id, reps) {
 }
 
 // ---------------------------------------------------------------- Sketchbook
+// ---------------------------------------------------------------- Online / offline
+// Everything except critique runs on the device. "Offline mode" is a promise that
+// nothing leaves it; critiques asked for then (or with no connection) wait in a queue.
+const isOnline = () => state.settings.online !== false && navigator.onLine;
+const queued = () => [...state.projects, ...state.sketches].filter(x => x.critiqueQueued && !x.critique);
+function toast(html, ms = 5000) {
+  const t = $('#toast'); t.innerHTML = html; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, ms);
+}
+function renderNet() {
+  const pill = $('#netpill'), n = queued().length;
+  const off = !isOnline();
+  pill.hidden = !off && !n;
+  pill.className = 'netpill' + (off ? ' off' : '');
+  pill.textContent = off ? (state.settings.online === false ? 'Offline mode' : 'No connection') + (n ? ` · ${n} queued` : '') : `Sending ${n} critique${n > 1 ? 's' : ''}…`;
+}
+$('#netpill').onclick = () => show('workshop');
+function workFor(x) {
+  if (x.id && projectById(x.id)) {
+    const h = P.projectHistory(state, x.id), i = h.indexOf(x);
+    return projectWork(x, projectById(x.id), i > 0 ? h[i - 1] : null);
+  }
+  return { kind: 'study', title: 'Free study', brief: x.prompt, stageId: P.pathStatus(state).current, final: x.thumb,
+    answers: x.note ? { reflect: x.note } : {}, rating: x.rating };
+}
+let draining = false;
+async function drainQueue() {
+  if (draining || !isOnline() || !claudeSettings.ready) return renderNet();
+  const items = queued();
+  if (!items.length) return renderNet();
+  draining = true; renderNet();
+  let done = 0;
+  for (const x of items) {
+    if (!isOnline()) break;
+    try { x.critique = await critique(workFor(x)); delete x.critiqueQueued; done++; save(); }
+    catch (e) { if (!navigator.onLine) break; toast(`A queued critique failed: ${esc(e.message)}`); break; }
+  }
+  draining = false; renderNet();
+  if (done) { toast(`${done} critique${done > 1 ? 's' : ''} ready. <button id="toast-go">Open Sketchbook</button>`, 9000); $('#toast-go').onclick = () => { $('#toast').hidden = true; show('sketchbook'); }; if (view === 'sketchbook') show('sketchbook'); }
+}
+window.addEventListener('online', drainQueue);
+window.addEventListener('offline', renderNet);
+
 // ---------------------------------------------------------------- Critique
 function critiqueHTML(c) {
   const lessons = liveLessons();
@@ -201,9 +244,15 @@ function bindDrills(root, before = () => {}) {
   root.querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { before(); practise(b.dataset.drill, 8); });
 }
 // Runs a critique and shows progress in `slot` (an element). Returns the critique or null.
-async function askCritique(work, slot) {
+async function askCritique(entry, slot) {
+  const work = workFor(entry);
   if (!claudeSettings.ready) {
     slot.innerHTML = `<p class="small">Critique needs your Claude API key. Add it in Workshop → Claude critique.</p>`;
+    return null;
+  }
+  if (!isOnline()) {
+    entry.critiqueQueued = true; save(); renderNet();
+    slot.innerHTML = `<p class="small crit-q">Queued. The critique arrives when you are ${state.settings.online === false ? 'back in online mode' : 'back online'}.</p>`;
     return null;
   }
   slot.innerHTML = `<p class="crit-wait">Your teacher is looking at the drawing…</p>`;
@@ -231,7 +280,7 @@ function renderSketchbook() {
       <div class="pair">${then ? `<figure><img src="${then.final}" alt=""><figcaption>Then · ${esc(then.date)}</figcaption></figure>` : ''}
         <figure><img src="${now.final}" alt=""><figcaption>${then ? 'Now' : 'Made'} · ${esc(now.date)}</figcaption></figure></div>
       ${now.next ? `<div class="small"><b>Next time:</b> ${esc(now.next)}</div>` : ''}
-      <div class="crit-slot" data-proj="${p.id}">${now.critique ? `<details class="small"><summary>Critique</summary>${critiqueHTML(now.critique)}</details>` : `<button class="small-btn" data-crit-proj="${p.id}">Ask for a critique</button>`}</div>
+      <div class="crit-slot" data-proj="${p.id}">${now.critique ? `<details class="small"><summary>Critique</summary>${critiqueHTML(now.critique)}</details>` : now.critiqueQueued ? '<p class="small crit-q">Critique queued.</p>' : `<button class="small-btn" data-crit-proj="${p.id}">Ask for a critique</button>`}</div>
       <details class="small"><summary>Thumbnails and reflection</summary><img src="${now.thumbs}" alt="" class="thumbs">
         ${Object.entries(now.answers || {}).filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(HABITS[k] || k)}:</b> ${esc(v)}</div>`).join('')}</details></div>`;
   }).join('');
@@ -244,20 +293,19 @@ function renderSketchbook() {
         <div class="meta"><div>${esc(s.prompt)}</div>
         <div><span class="stars">${'★'.repeat(s.rating || 0)}${'☆'.repeat(5 - (s.rating || 0))}</span> · ${esc(s.date)}</div>
         ${s.note ? `<div><em>${esc(s.note)}</em></div>` : ''}
-        <div class="crit-slot">${s.critique ? `<details><summary>Critique</summary>${critiqueHTML(s.critique)}</details>` : `<button class="small-btn" data-crit-study="${esc(s.sid)}|${esc(s.date)}">Ask for a critique</button>`}</div></div></div>`).join('')}</div>`
+        <div class="crit-slot">${s.critique ? `<details><summary>Critique</summary>${critiqueHTML(s.critique)}</details>` : s.critiqueQueued ? '<p class="small crit-q">Critique queued.</p>' : `<button class="small-btn" data-crit-study="${esc(s.sid)}|${esc(s.date)}">Ask for a critique</button>`}</div></div></div>`).join('')}</div>`
       : `<div class="empty">Nothing yet. Finish a session to add your first study.</div>`}`;
   bindDrills(el);
   el.querySelectorAll('[data-crit-proj]').forEach(btn => btn.onclick = async () => {
     const proj = projectById(btn.dataset.critProj), h = P.projectHistory(state, proj.id), entry = h[h.length - 1];
-    const c = await askCritique(projectWork(entry, proj, h.length > 1 ? h[h.length - 2] : null), btn.parentElement);
+    const c = await askCritique(entry, btn.parentElement);
     if (c) { entry.critique = c; save(); bindDrills(el); }
   });
   el.querySelectorAll('[data-crit-study]').forEach(btn => btn.onclick = async () => {
     const [sid, date] = btn.dataset.critStudy.split('|');
     const sk = state.sketches.find(x => x.sid === sid && x.date === date);
     if (!sk) return;
-    const c = await askCritique({ kind: 'study', title: 'Free study', brief: sk.prompt, stageId: P.pathStatus(state).current, final: sk.thumb,
-      answers: sk.note ? { reflect: sk.note } : {}, rating: sk.rating }, btn.parentElement);
+    const c = await askCritique(sk, btn.parentElement);
     if (c) { sk.critique = c; save(); bindDrills(el); }
   });
 }
@@ -297,6 +345,8 @@ function renderWorkshop() {
     <div class="section-h"><h2>Claude critique</h2></div>
     <div class="settings">
       <div class="muted small">A teacher's critique of your studio projects and free studies, with drills picked from your lessons. Uses your own Anthropic API key (console.anthropic.com), billed to you per critique. The key is stored only in this browser, is never part of the export, and the drawing image goes to Anthropic with each request.</div>
+      <label>Mode <select id="net-mode"><option value="on">Online: critiques are sent when you ask</option><option value="off">Offline: nothing leaves this device; critiques wait in a queue</option></select></label>
+      <div class="small muted" id="net-state"></div>
       <label>API key <input type="password" id="ck-key" placeholder="${claudeSettings.ready ? 'saved on this device' : 'sk-ant-…'}" autocomplete="off" spellcheck="false"></label>
       <label>Model <select id="ck-model">${MODELS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
       <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -335,15 +385,20 @@ function renderWorkshop() {
     save();
   };
   $('#set-auto').onchange = e => { state.settings.autoAdvance = e.target.checked; save(); };
+  $('#net-mode').value = state.settings.online === false ? 'off' : 'on';
+  const nq = queued().length;
+  $('#net-state').textContent = `${navigator.onLine ? 'This device is online.' : 'This device has no connection.'} The app itself works either way.${nq ? ` ${nq} critique${nq > 1 ? 's' : ''} queued.` : ''}`;
+  $('#net-mode').onchange = e => { state.settings.online = e.target.value === 'on'; save(); renderNet(); drainQueue(); renderWorkshop(); };
   $('#ck-model').value = claudeSettings.model;
   $('#ck-model').onchange = e => { claudeSettings.model = e.target.value; };
   $('#ck-save').onclick = () => {
     const v = $('#ck-key').value.trim();
     if (!v) { $('#ck-status').textContent = 'Paste a key first.'; return; }
-    claudeSettings.key = v; $('#ck-key').value = ''; renderWorkshop();
+    claudeSettings.key = v; $('#ck-key').value = ''; renderWorkshop(); drainQueue();
   };
   $('#ck-forget').onclick = () => { claudeSettings.key = ''; renderWorkshop(); };
   $('#ck-test').onclick = async () => {
+    if (!isOnline()) { $('#ck-status').textContent = 'Needs a connection and online mode.'; return; }
     $('#ck-status').textContent = 'Testing…';
     try { await testKey(); $('#ck-status').textContent = 'Works.'; } catch (e) { $('#ck-status').textContent = e.message; }
   };
@@ -772,13 +827,13 @@ async function runProject(proj) {
     <div class="pair">${prev ? `<figure><img src="${prev.final}" alt=""><figcaption>Then · ${esc(prev.date)}</figcaption></figure>` : ''}
       <figure><img src="${finalImg}" alt=""><figcaption>${prev ? 'Now' : 'Today'} · ${esc(entry.date)}</figcaption></figure></div>
     ${prev && prev.next ? `<p class="small">Last time you said you would: “${esc(prev.next)}”. Did you?</p>` : `<p class="small muted">It comes back in ${proj.repeatDays / 7} weeks, so you can see the two side by side.</p>`}
-    <div id="crit-here">${claudeSettings.ready ? '<button id="crit-go">Ask for a critique</button>' : '<p class="small muted">Add your Claude API key in Workshop to get a teacher’s critique of each project.</p>'}</div>
+    <div id="crit-here">${claudeSettings.ready ? `<button id="crit-go">${isOnline() ? 'Ask for a critique' : 'Queue a critique for later'}</button>` : '<p class="small muted">Add your Claude API key in Workshop to get a teacher’s critique of each project.</p>'}</div>
     <button class="primary" id="close">Close</button>`);
   $('#s-card').firstElementChild.classList.add('wide');
   let drill = null;
   const go = $('#crit-go');
   if (go) go.onclick = async () => {
-    const c = await askCritique(projectWork(entry, proj, prev ? before[before.length - 1] : null), $('#crit-here'));
+    const c = await askCritique(entry, $('#crit-here'));
     if (c) { entry.critique = c; save(); $('#crit-here').querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { drill = b.dataset.drill; S.onCancel?.(); }); }
   };
   await waitFor(fin => { $('#close').onclick = () => fin('close'); S.onCancel = () => fin('close'); });
@@ -787,3 +842,6 @@ async function runProject(proj) {
 }
 
 show('today');
+renderNet();
+drainQueue();
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -10,6 +10,7 @@
 <title>Freehands</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -21,6 +22,7 @@
     <button data-view="sketchbook">Sketchbook</button>
     <button data-view="workshop">Workshop</button>
   </nav>
+  <button class="netpill" id="netpill" hidden></button>
 </header>
 
 <main>
@@ -57,6 +59,8 @@
     <button id="t-done" class="primary">Done</button>
   </div>
 </div>
+
+<div class="toast" id="toast" hidden></div>
 
 <script type="module" src="js/app.js"></script>
 </body>
