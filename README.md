@@ -15,6 +15,20 @@ A learn-to-draw trainer that measures every rep. Web first; built to port to iPa
 
 Every step opens with a looping demo of the movement, and every lesson in the Curriculum plays its demo when opened. Demos are scripts (`js/core/demos.js`): the pen ghosting, ink going down stroke by stroke at the tempo you should draw at, then the common mistake. "Show me" replays the demo mid-step, and it replays by itself after two misses in a row. Free-study prompts have construction demos (big shapes first, then what sits on them).
 
+## The path: from marks to your own work
+
+Freehands trains the hand, but the goal is an artist: someone who observes, designs pictures, and makes deliberate choices. The Path page lays this out in five stages, each with an outcome, the skill lessons that build it, and studio projects that use it:
+
+1. **Mark and eye**: confident lines, angles by eye.
+2. **Measure and build**: block-in, proportion, forms in space.
+3. **Light and design**: seeing in big value shapes; designing before drawing (notan).
+4. **Nature, animals, people**: gesture and construction, from life.
+5. **Voice**: master copies, constraints, mark vocabularies, then and now.
+
+**Skills** are drilled and measured with staircases. **Studio projects** are where they become pictures: thumbnails (envision) → pick one → develop it with the thumbnail beside you (make) → a few questions (reflect) → saved to the studio. The questions come from the Studio Habits of Mind (Hetland, Winner, Veenema & Sheridan, *Studio Thinking*): develop craft, engage and persist, envision, express, observe, reflect, stretch and explore, understand art worlds. Projects come back after four to six weeks and are shown side by side with the earlier attempt and what you said you would change.
+
+**Notan** (two-value design, after Arthur Wesley Dow) is the bridge from copying to designing: squint at a procedurally generated scene and scrub in the dark masses with a broad brush; scored by overlap with the scene's designed dark mass. Harder means more shapes, values closer to middle grey, more texture, less time.
+
 ## Curriculum
 
 Tiers: Foundation, Intermediate, Advanced. A lesson passes when its staircase threshold holds at the pass level for 3 sessions; that unlocks the next. "Try it" in the Curriculum opens any live lesson early.
@@ -24,6 +38,7 @@ Tiers: Foundation, Intermediate, Advanced. A lesson passes when its staircase th
 | Hand control | lines, ellipses, curves | line weight (Pencil) | |
 | Seeing | angles | proportion, shape copy (block-in) | negative space, contour copy |
 | Technique | hatching | cross-hatching | value steps, cross-contour, texture |
+| Composition | | notan | thumbnails, focal point, leading the eye |
 | Form | | converging lines | boxes, cylinders, organic forms |
 | Light, Nature, Animals, Humans, Style | | | planned |
 
@@ -45,6 +60,8 @@ js/core/      framework-free logic (no DOM): port this
   staircase.js   weighted up-down staircase
   exercises.js   generate(level) → spec, score(strokes, spec) → result
   demos.js       animated demo scripts (acts: hover, stroke, verdict, caption)
+  scenes.js      procedural value scenes for notan
+  studio.js      studio projects and reflection questions
   curriculum.js  tracks, lessons, prompts (plain data)
   progress.js    learner state, mastery, session plan
 js/ui/pad.js  pointer capture (pressure, tilt, timestamps) + rendering

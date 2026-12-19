@@ -55,13 +55,13 @@ export class DemoPlayer {
       case 'guides': this.guides = a.g; break;
       case 'cap': this.opts.onCaption?.(a.text); break;
       case 'overlay': this.overlay.push(...a.prims); break;
-      case 'verdict': this.verdict = a.ok; this.ink.forEach(s => { if (s.batch === this.batch) s.tint = a.ok ? OK : BAD; }); this.opts.onVerdict?.(a.ok); break;
+      case 'verdict': this.verdict = a.ok; this.ink.forEach(s => { if (s.batch === this.batch && !s.w) s.tint = a.ok ? OK : BAD; }); this.opts.onVerdict?.(a.ok); break;
       case 'clear': this.ink = []; this.overlay = []; this.verdict = null; this.batch++; this.pen = null; break;
       case 'stroke': case 'hover': this.cur = a; this.frac = 0; break;
     }
   }
   leave(a) {
-    if (a.t === 'stroke') { this.ink.push({ pts: a.pts, batch: this.batch }); this.pen = { ...a.pts[a.pts.length - 1], down: false }; this.cur = null; }
+    if (a.t === 'stroke') { this.ink.push({ pts: a.pts, batch: this.batch, w: a.w }); this.pen = { ...a.pts[a.pts.length - 1], down: false }; this.cur = null; }
     if (a.t === 'hover') { this.pen = { ...a.pts[a.pts.length - 1], down: false }; this.cur = null; }
   }
   render() {
@@ -72,14 +72,16 @@ export class DemoPlayer {
     ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, this.dpr * this.ox, this.dpr * this.oy);
     ctx.lwScale = s < 0.7 ? Math.min(2.4, 1 / Math.pow(s, 0.75)) : 1;
     const k = ctx.lwScale;
+    ctx.brushW = null;
     for (const g of this.guides) drawPrim(ctx, g);
-    for (const s2 of this.ink) drawStroke(ctx, s2.pts, null, s2.tint);
+    for (const s2 of this.ink) { ctx.brushW = s2.w || null; drawStroke(ctx, s2.pts, null, s2.tint); }
+    ctx.brushW = null;
     for (const g of this.overlay) drawPrim(ctx, g);
     let pen = this.pen;
     if (this.cur) {
       const pts = this.cur.pts, n = Math.max(2, Math.ceil(ease(this.frac) * pts.length));
       const part = pts.slice(0, n);
-      if (this.cur.t === 'stroke') drawStroke(ctx, part);
+      if (this.cur.t === 'stroke') { ctx.brushW = this.cur.w || null; drawStroke(ctx, part); ctx.brushW = null; }
       else {
         ctx.save(); ctx.strokeStyle = 'rgba(35,33,29,0.28)'; ctx.lineWidth = 1.4 * k; ctx.setLineDash([2 * k, 6 * k]); ctx.lineCap = 'round';
         ctx.beginPath(); part.slice(-40).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke(); ctx.restore();

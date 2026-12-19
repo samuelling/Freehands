@@ -52,6 +52,16 @@ export const CURRICULUM = {
       ],
     },
     {
+      id: 'composition', name: 'Composition', kind: 'skill',
+      blurb: 'Designing the picture: big value shapes, where the eye goes, and choosing between layouts before you commit.',
+      lessons: [
+        { id: 'comp-notan', tier: 2, name: 'Notan: two-value design', status: 'live', exercises: ['notan'], requires: ['tech-hatching'] },
+        { id: 'comp-thumbs', tier: 3, name: 'Thumbnails: five layouts, pick one', status: 'soon', plan: 'Five small layouts of one subject in two minutes; you pick, then see where each one leads the eye.' },
+        { id: 'comp-focal', tier: 3, name: 'Focal point by contrast', status: 'soon', plan: 'Put the strongest light-dark edge where you want the eye to land; scored by where the highest contrast falls.' },
+        { id: 'comp-path', tier: 3, name: 'Leading the eye', status: 'soon', plan: 'Lines, overlaps and value steps that carry the eye through the picture and back to the focal point.' },
+      ],
+    },
+    {
       id: 'light', name: 'Light and value', kind: 'skill',
       blurb: 'Seeing tone instead of lines.',
       lessons: [
@@ -94,17 +104,33 @@ export const CURRICULUM = {
       ],
     },
     {
-      id: 'style', name: 'Style', kind: 'subject',
-      blurb: 'Style is technique under constraint. Copy masters, work under limits, then choose your own marks.',
+      id: 'style', name: 'Voice', kind: 'subject',
+      blurb: 'Your own way of seeing and marking. Built by copying masters, working under limits, then choosing deliberately.',
       lessons: [
         { id: 'sty-master', tier: 3, name: 'Master copies', status: 'soon', plan: 'Copy public-domain drawings (Dürer, Rembrandt, Hokusai, Leonardo studies); overlay comparison plus a critique of mark choices.' },
         { id: 'sty-constraint', tier: 3, name: 'Constraint studies', status: 'soon', plan: 'One continuous line; ten strokes only; blind contour; 30-second gesture.' },
         { id: 'sty-vocab', tier: 3, name: 'Mark vocabularies', status: 'soon', plan: 'The same subject in three masters’ mark systems.' },
-        { id: 'sty-journal', tier: 3, name: 'Your style journal', status: 'soon', plan: 'Repeated subjects over months, side by side, with an optional critique.' },
+        { id: 'sty-journal', tier: 3, name: 'Then and now', status: 'live', studio: true, plan: 'Studio projects come back after four weeks, shown side by side with your earlier attempt and what you said you would change.' },
       ],
     },
   ],
 };
+
+// The path from first marks to your own work. Each stage names what you can do at the
+// end of it, the lessons that build it, and the studio projects that put it to use.
+// Skills are drilled; projects are where they turn into pictures.
+export const PATH = [
+  { id: 1, name: 'Mark and eye', outcome: 'You put down a confident line where you mean it, and judge angles by eye.',
+    lessons: ['hand-lines', 'hand-ellipses', 'hand-curves', 'see-angles', 'tech-hatching'], projects: ['proj-object'] },
+  { id: 2, name: 'Measure and build', outcome: 'You block in what you see, and build simple forms in space.',
+    lessons: ['see-proportion', 'see-copy', 'form-converge', 'tech-crosshatch', 'hand-weight', 'form-boxes', 'form-cylinders'], projects: ['proj-corner'] },
+  { id: 3, name: 'Light and design', outcome: 'You see in big value shapes, and design a picture before you draw it.',
+    lessons: ['comp-notan', 'light-scale', 'light-sphere', 'comp-thumbs', 'comp-focal', 'light-atmos'], projects: ['proj-landscape'] },
+  { id: 4, name: 'Nature, animals, people', outcome: 'You draw living things from gesture and construction, and from life.',
+    lessons: ['nat-trees', 'nat-rocks', 'ani-gesture', 'ani-construct', 'hum-gesture', 'hum-proportion', 'hum-head', 'nat-landscape'], projects: ['proj-animal', 'proj-head'] },
+  { id: 5, name: 'Voice', outcome: 'You make deliberate choices of subject, mark and composition, and they look like yours.',
+    lessons: ['sty-master', 'sty-constraint', 'sty-vocab', 'sty-journal', 'comp-path'], projects: ['proj-series', 'proj-story'] },
+];
 
 // Free-study prompts for Step 5. Each pairs a subject with a technique constraint,
 // so the free drawing also practises a way of marking, not just a thing.

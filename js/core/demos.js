@@ -11,6 +11,8 @@
 //       {t:'overlay',prims} {t:'verdict',ok} {t:'wait',ms} {t:'clear'}
 
 import { catmullRom, resample, pathLength, ellipsePoint } from './geometry.js';
+import { makeScene, greyRGBA, maskRGBA, scribble, GW, GH } from './scenes.js';
+import { notanLayout } from './exercises.js';
 
 export const DEMO_W = 640, DEMO_H = 400;
 
@@ -37,7 +39,7 @@ function ink(pts, { wob = 0, p = taper, n } = {}) {
 const G = g => ({ t: 'guides', g });
 const Cap = text => ({ t: 'cap', text });
 const Hv = (pts, ms) => ({ t: 'hover', pts: resample(pts, 80), ms });
-const K = (pts, ms, o) => ({ t: 'stroke', pts: ink(pts, o), ms });
+const K = (pts, ms, o) => ({ t: 'stroke', pts: ink(pts, o), ms, w: o?.w });
 const O = prims => ({ t: 'overlay', prims });
 const V = ok => ({ t: 'verdict', ok });
 const Wt = ms => ({ t: 'wait', ms });
@@ -174,7 +176,21 @@ function perspective(W, H) {
     Cap('Parallel on the page looks wrong in depth.'), K([d, par], 560, { wob: 0.002 }), O([...ext, ln(d, vp, 'target')]), V(false), Wt(1400)];
 }
 
-export const DEMOS = { lines, ellipses, curves, weight, hatching, crosshatch, angles, proportion, shapecopy, perspective };
+function notan(W, H) {
+  const lay = notanLayout(W, H), sc = makeScene('hills', 20261218, 5);
+  const r = lay.ref, t = lay.tgt, frame = q => poly([{ x: q.x, y: q.y }, { x: q.x + q.w, y: q.y }, { x: q.x + q.w, y: q.y + q.h }, { x: q.x, y: q.y + q.h }], 'guide');
+  const ref = { type: 'raster', rect: r, w: GW, h: GH, rgba: greyRGBA(sc.vals) };
+  const scrub = mask => scribble(mask, GW, GH, t, lay.brush).map(q => K([q.a, q.b], 55, { p: 0.85, w: lay.brush }));
+  // the common mistake: copying every value step as dark, so the design turns to mud
+  const mud = new Uint8Array(GW * GH); sc.vals.forEach((v, i) => { mud[i] = v < 0.75 ? 1 : 0; });
+  const truth = { type: 'raster', rect: t, w: GW, h: GH, rgba: maskRGBA(sc.dark, [43, 108, 176, 70]) };
+  return [G([ref, frame(r), frame(t)]), Cap('Squint until the detail goes. Which big shapes are darker than middle grey?'),
+    Hv([{ x: r.x + r.w * 0.1, y: r.y + r.h * 0.62 }, { x: r.x + r.w * 0.9, y: r.y + r.h * 0.58 }, { x: r.x + r.w * 0.5, y: r.y + r.h * 0.3 }], 1800),
+    Cap('Scrub them in flat. Two values only.'), ...scrub(sc.dark), O([truth]), V(true), Wt(1500), C(),
+    Cap('Making the middle greys dark too turns the design to mud.'), ...scrub(mud), O([truth]), V(false), Wt(1500)];
+}
+
+export const DEMOS = { notan, lines, ellipses, curves, weight, hatching, crosshatch, angles, proportion, shapecopy, perspective };
 
 // ---------------------------------------------------------------- free-study demos
 // Authored on a 100 × 62.5 grid. Each shows the order of construction: big shapes

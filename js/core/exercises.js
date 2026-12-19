@@ -12,6 +12,7 @@ import {
   dist, pathLength, resample, lineDist, distToPolyline, wobble, duration, catmullRom,
   ellipseRadial, ellipsePoint, ellipseSweep, mean, sd, orientDiff, lerp,
 } from './geometry.js';
+import { makeScene, greyRGBA, maskRGBA, coarse, SCENE_KINDS, GW, GH, ASPECT } from './scenes.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
@@ -629,4 +630,85 @@ export const crosshatch = {
   },
 };
 
-export const EXERCISES = { lines, ellipses, curves, weight, hatching, angles, proportion, shapecopy, perspective, crosshatch };
+// ---------------------------------------------------------------------------
+// Notan: the first step from copying to designing. Squint at a scene, decide which
+// big shapes belong to the dark mass, and scrub them in flat with a broad brush.
+// Scored by overlap with the scene's designed dark mass (Dow's notan exercise).
+export function notanLayout(W, H) {
+  const gap = W * 0.04;
+  const fw = Math.min((W - 3 * gap) / 2, H * 0.8 * ASPECT), fh = fw / ASPECT;
+  const y = (H - fh) / 2;
+  return {
+    ref: { x: W / 2 - gap / 2 - fw, y, w: fw, h: fh },
+    tgt: { x: W / 2 + gap / 2, y, w: fw, h: fh },
+    brush: fw / 15,
+  };
+}
+const rectPts = r => [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
+export const notan = {
+  id: 'notan',
+  name: 'Notan',
+  verb: 'Squint at the scene. Scrub in every big shape that is darker than middle grey as flat black. Tap Done.',
+  multiStroke: true,
+  brush: true,
+  masteryLevel: 6,
+  criterion: { err: 0.4 },
+  ladder: 'More shapes, values that sit closer to middle grey, more texture to look past, less time.',
+  generate(L, W, H) {
+    const f = L / 10, lay = notanLayout(W, H);
+    const scene = makeScene(SCENE_KINDS[Math.floor(Math.random() * SCENE_KINDS.length)], Math.floor(Math.random() * 1e9), L);
+    const guides = [
+      { type: 'raster', rect: lay.ref, w: GW, h: GH, rgba: greyRGBA(scene.vals) },
+      { type: 'polygon', pts: rectPts(lay.ref), style: 'frame' },
+      { type: 'polygon', pts: rectPts(lay.tgt), style: 'guide' },
+    ];
+    if (L < 1.5) guides.push({ type: 'raster', rect: lay.tgt, w: GW, h: GH, rgba: maskRGBA(scene.dark, [35, 33, 29, 34]) });
+    return { ex: 'notan', level: L, scene, ...lay, timeLimit: lerp(90, 35, f), guides,
+      hint: 'Squint. Two values only: is each big shape darker or lighter than middle grey?' };
+  },
+  score(strokes, spec) {
+    const c = this.criterion, K = 2;
+    const tg = coarse(spec.scene.dark, GW, GH, K);
+    const r = spec.tgt, rad2 = (spec.brush * 0.5) ** 2;
+    const segs = [];
+    for (const s of strokes) for (let i = 1; i < s.length; i++) segs.push([s[i - 1], s[i]]);
+    for (const s of strokes) if (s.length === 1) segs.push([s[0], s[0]]);
+    let tp = 0, fn = 0, fp = 0;
+    const user = new Uint8Array(tg.w * tg.h);
+    for (let j = 0; j < tg.h; j++) for (let i = 0; i < tg.w; i++) {
+      const p = { x: r.x + (i + 0.5) / tg.w * r.w, y: r.y + (j + 0.5) / tg.h * r.h };
+      let hit = 0;
+      for (const [a, b] of segs) {
+        const vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy;
+        let u = L2 ? ((p.x - a.x) * vx + (p.y - a.y) * vy) / L2 : 0;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const dx = p.x - a.x - u * vx, dy = p.y - a.y - u * vy;
+        if (dx * dx + dy * dy <= rad2) { hit = 1; break; }
+      }
+      user[j * tg.w + i] = hit;
+      const t = tg.mask[j * tg.w + i];
+      if (t && hit) tp++; else if (t) fn++; else if (hit) fp++;
+    }
+    const nd = Math.max(1, tp + fn);
+    const err = (fn + fp) / nd, iou = tp / Math.max(1, tp + fn + fp);
+    const t0 = strokes.length ? strokes[0][0].t : 0, t1 = strokes.length ? strokes[strokes.length - 1].at(-1).t : 0;
+    const dur = (t1 - t0) / 1000;
+    const metrics = [
+      { label: 'Shapes matched', value: Math.round(100 * iou) + '%', ok: err <= c.err },
+      { label: 'Missed darks', value: Math.round(100 * fn / nd) + '%', ok: true, info: true },
+      { label: 'Extra darks', value: Math.round(100 * fp / nd) + '%', ok: true, info: true },
+      { label: 'Time', value: `${dur.toFixed(0)}s / ${Math.round(spec.timeLimit)}s`, ok: dur <= spec.timeLimit },
+    ];
+    // Overlay: blue where a dark was missed, red where light was filled.
+    const rgba = new Uint8ClampedArray(tg.w * tg.h * 4);
+    for (let i = 0; i < tg.w * tg.h; i++) {
+      const t = tg.mask[i], u = user[i];
+      if (t && !u) rgba.set([43, 108, 176, 120], 4 * i);
+      else if (!t && u) rgba.set([178, 58, 46, 110], 4 * i);
+    }
+    return { pass: metrics.every(m => m.ok), err, metrics,
+      overlay: [{ type: 'raster', rect: r, w: tg.w, h: tg.h, rgba }] };
+  },
+};
+
+export const EXERCISES = { lines, ellipses, curves, weight, hatching, angles, proportion, shapecopy, perspective, crosshatch, notan };

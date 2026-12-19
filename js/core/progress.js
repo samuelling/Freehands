@@ -3,7 +3,8 @@
 
 import { Staircase } from './staircase.js';
 import { EXERCISES } from './exercises.js';
-import { CURRICULUM, PROMPTS } from './curriculum.js';
+import { CURRICULUM, PROMPTS, PATH } from './curriculum.js';
+import { PROJECTS, projectById } from './studio.js';
 
 export const MASTERY_SESSIONS = 3; // threshold must clear mastery level in this many sessions
 
@@ -14,6 +15,7 @@ export function freshState() {
     exercises: {}, // id -> {stair, log: [{sid, date, threshold, n, pc}]}
     sessions: [],  // {sid, date, steps: [...], done}
     sketches: [],  // {sid, date, prompt, track, rating, note, thumb}
+    projects: [],  // {id, date, thumbs, final, rating, answers, next}
     hasPen: false,
   };
 }
@@ -67,12 +69,13 @@ const prereqsMet = (state, l) => (l.requires || []).every(id => isMastered(state
 // (skips pen-only lessons without a pen, and lessons whose prerequisites are not passed).
 export function currentLesson(state, trackId) {
   const track = CURRICULUM.tracks.find(t => t.id === trackId);
-  const usable = track.lessons.filter(l => l.status === 'live' && (!l.needsPen || state.hasPen) && prereqsMet(state, l));
+  const usable = track.lessons.filter(l => l.status === 'live' && !l.studio && (!l.needsPen || state.hasPen) && prereqsMet(state, l));
   return usable.find(l => !isMastered(state, l)) || usable[usable.length - 1] || null;
 }
 
 export function lessonStatus(state, trackId, lesson) {
   if (lesson.status !== 'live') return 'soon';
+  if (lesson.studio) return 'studio';
   if (lesson.needsPen && !state.hasPen) return 'needs-pen';
   if (isMastered(state, lesson)) return 'mastered';
   if (!prereqsMet(state, lesson)) return 'locked';
@@ -92,8 +95,12 @@ export function planSession(state) {
   const tech = currentLesson(state, 'technique'), form = currentLesson(state, 'form');
   add('focus', 'Hand', hand, 12, 'Four passes for every miss keeps you at your edge.');
   add('seeing', 'Seeing', see, see && EXERCISES[see.exercises[0]].multiStroke ? 5 : 10, 'Measure by eye, then check against the truth.');
-  if (form && nDone % 2 === 1) add('form', 'Form', form, 8, 'Edges in depth.');
-  else add('technique', 'Technique', tech, 4, 'Marks as a set: angle, spacing, coverage.');
+  const comp = currentLesson(state, 'composition');
+  const slot = [['technique', tech], ['form', form], ['composition', comp]].filter(([, l]) => l);
+  const [kind, lesson] = slot[nDone % slot.length] || ['technique', tech];
+  if (kind === 'form') add('form', 'Form', lesson, 8, 'Edges in depth.');
+  else if (kind === 'composition') add('composition', 'Design', lesson, 3, 'Squint. See the picture as a few big shapes.');
+  else add('technique', 'Technique', lesson, 4, 'Marks as a set: angle, spacing, coverage.');
   const inPlan = new Set(steps.map(s => s.lesson));
   const mastered = CURRICULUM.tracks.filter(t => t.kind === 'skill')
     .flatMap(t => t.lessons.filter(l => l.status === 'live' && isMastered(state, l) && !inPlan.has(l.id)))
@@ -107,10 +114,47 @@ export function planSession(state) {
   return steps;
 }
 
+// ---------------------------------------------------------------- path and studio
+const daysSince = d => (Date.now() - new Date(d + 'T12:00:00').getTime()) / 864e5;
+
+// Progress through each stage of the path: live lessons passed out of live lessons.
+export function pathStatus(state) {
+  let current = null;
+  const stages = PATH.map(st => {
+    const lessons = st.lessons.map(lessonById).filter(Boolean);
+    const live = lessons.filter(l => l.status === 'live' && !l.studio);
+    const passed = live.filter(l => isMastered(state, l)).length;
+    const projectsDone = st.projects.filter(id => state.projects.some(p => p.id === id)).length;
+    const done = live.length > 0 && passed === live.length && projectsDone === st.projects.length;
+    if (!done && current === null) current = st.id;
+    return { ...st, lessonsFull: lessons, live: live.length, passed, projectsDone };
+  });
+  return { stages, current: current ?? PATH[PATH.length - 1].id };
+}
+
+export function projectHistory(state, id) { return state.projects.filter(p => p.id === id); }
+
+// What to make next in the studio: a project coming back for "then and now" first,
+// else the first project of the current stage not yet made. Null if one was made this week.
+export function suggestedProject(state) {
+  const last = state.projects[state.projects.length - 1];
+  if (last && daysSince(last.date) < 6) return null;
+  const back = PROJECTS.find(p => { const h = projectHistory(state, p.id); return h.length && daysSince(h[h.length - 1].date) >= p.repeatDays; });
+  if (back) return { project: back, again: true };
+  const { current } = pathStatus(state);
+  const forStage = PROJECTS.filter(p => p.stage <= current && !projectHistory(state, p.id).length);
+  return forStage.length ? { project: forStage[0], again: false } : null;
+}
+export function lastNextStep(state) {
+  for (let i = state.projects.length - 1; i >= 0; i--) if (state.projects[i].next) return state.projects[i];
+  return null;
+}
+
 // Serialization. Staircases become plain objects via toJSON.
 export function serialize(state) { return JSON.stringify(state); }
 export function deserialize(text) {
   const s = { ...freshState(), ...JSON.parse(text) };
   s.settings = { ...freshState().settings, ...s.settings };
+  s.projects = s.projects || [];
   return s;
 }

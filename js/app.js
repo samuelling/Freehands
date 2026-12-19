@@ -1,5 +1,6 @@
 import { EXERCISES } from './core/exercises.js';
-import { CURRICULUM, TIERS } from './core/curriculum.js';
+import { CURRICULUM, TIERS, PATH } from './core/curriculum.js';
+import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
 import { DEMOS, promptDemo } from './core/demos.js';
 import { DemoPlayer } from './ui/demo.js';
 import { pathLength } from './core/geometry.js';
@@ -73,11 +74,12 @@ function renderToday() {
           <div class="reps">${s.reps ? s.reps + (EXERCISES[s.exercise]?.multiStroke ? ' sets' : ' reps') : s.prompt.minutes + ' min'}</div>
         </li>`).join('')}
     </ol>
+    ${studioPanel()}
     <div class="cards">
-      ${['hand', 'seeing', 'technique', 'form'].map(tid => {
+      ${['hand', 'seeing', 'technique', 'form', 'composition'].map(tid => {
         const track = CURRICULUM.tracks.find(t => t.id === tid);
         const l = P.currentLesson(state, tid);
-        if (!l) return `<div class="card"><div class="k">${esc(track.name)}</div><h3>Locked</h3><div class="muted small">Opens when you pass Straight lines.</div><div class="bar"><i style="width:0"></i></div></div>`;
+        if (!l) return `<div class="card"><div class="k">${esc(track.name)}</div><h3>Locked</h3><div class="muted small">Opens as earlier lessons pass.</div><div class="bar"><i style="width:0"></i></div></div>`;
         const prog = P.masteryProgress(state, l);
         const ex = l.exercises[0];
         const st = state.exercises[ex];
@@ -87,11 +89,26 @@ function renderToday() {
           <div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div></div>`;
       }).join('')}
     </div>`;
-  el.querySelectorAll('.thumb canvas').forEach(cv => mountDemo(cv, demoForStep(todayPlan[+cv.dataset.step])));
+  el.querySelectorAll('.steps .thumb canvas').forEach(cv => mountDemo(cv, demoForStep(todayPlan[+cv.dataset.step])));
+  const sp = $('#start-proj');
+  if (sp) sp.onclick = () => runProject(projectById(sp.dataset.proj));
+  const pc = el.querySelector('.studio canvas');
+  if (pc) mountDemo(pc, promptDemo(pc.dataset.demo));
   $('#start').onclick = () => runSession(todayPlan, { kind: 'session' });
 }
 
 // ---------------------------------------------------------------- Curriculum
+function studioPanel() {
+  const sug = P.suggestedProject(state);
+  if (!sug) return '';
+  const p = sug.project, h = P.projectHistory(state, p.id);
+  return `<div class="studio">
+    <div class="thumb">${p.demo ? `<canvas data-demo="${p.demo}"></canvas>` : '<div class="glyph">✎</div>'}</div>
+    <div><div class="k">${sug.again ? 'Then and now' : 'This week in the studio'}</div><h3>${esc(p.title)}</h3>
+      <div class="muted small">${sug.again ? `You made this on ${esc(h[h.length - 1].date)}. Make it again and see the two side by side.` : esc(p.brief)}</div></div>
+    <button class="primary" id="start-proj" data-proj="${p.id}">Start project</button></div>`;
+}
+
 function renderCurriculum() {
   const el = $('#view-curriculum');
   const block = kind => CURRICULUM.tracks.filter(t => t.kind === kind).map(t => `
@@ -102,7 +119,7 @@ function renderCurriculum() {
       <ul class="lessons">
         ${t.lessons.map(l => {
           const s = P.lessonStatus(state, t.id, l);
-          const label = { mastered: 'passed', current: 'current', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil' }[s];
+          const label = { mastered: 'passed', current: 'current', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil', studio: 'in studio' }[s];
           const exId = l.exercises?.[0], ex = exId && EXERCISES[exId];
           const detail = ex ? `<b>Harder means:</b> ${esc(ex.ladder)} Pass when your level holds at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
             : esc(l.plan || '');
@@ -110,19 +127,39 @@ function renderCurriculum() {
           return `<li><details data-ex="${exId || ''}"><summary><span><i class="tier t${l.tier}" title="${TIERS[l.tier]}"></i>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
             ${ex ? `<canvas class="demo sm"></canvas><div class="demo-cap sm"></div>` : ''}
             ${detail ? `<div class="plan">${detail}</div>` : ''}
-            ${l.status === 'live' ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
+            ${ex ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
               <div class="btns"><button data-try="${exId}" ${ex.needsPen && !state.hasPen ? 'disabled' : ''}>Try it</button></div>` : ''}
           </details></li>`;
         }).join('')}
       </ul>
     </div>`).join('');
+  const ps = P.pathStatus(state);
+  const trackOf = id => CURRICULUM.tracks.find(t => t.lessons.some(l => l.id === id));
+  const chip = l => { const t = trackOf(l.id), st = P.lessonStatus(state, t.id, l); return `<span class="lchip s-${st}"><i class="tier t${l.tier}"></i>${esc(l.name)}</span>`; };
+  const pathHtml = ps.stages.map(st => `
+    <li class="stage ${st.id === ps.current ? 'cur' : st.id < ps.current ? 'done' : ''}">
+      <div class="st-n">${st.id}</div>
+      <div class="st-body">
+        <div class="st-head"><h2>${esc(st.name)}</h2>${st.id === ps.current ? '<span class="badge b-current">you are here</span>' : ''}</div>
+        <p class="outcome">${esc(st.outcome)}</p>
+        <div class="lchips">${st.lessonsFull.map(chip).join('')}</div>
+        ${st.projects.map(id => {
+          const p = projectById(id), h = P.projectHistory(state, id);
+          return `<div class="proj"><div><div class="k">Studio project</div><b>${esc(p.title)}</b>
+            <div class="small muted">${esc(p.brief)}${h.length ? ` Made ${h.length}×, last on ${esc(h[h.length - 1].date)}.` : ''}</div></div>
+            <button data-proj="${id}" class="${st.id === ps.current && !h.length ? 'primary' : ''}">${h.length ? 'Make again' : 'Start'}</button></div>`;
+        }).join('')}
+      </div></li>`).join('');
   el.innerHTML = `
-    <h1>Curriculum</h1>
+    <h1>Path</h1>
+    <p class="muted">From first marks to your own work. Skills are drilled and measured every rep. Studio projects are where they become pictures, and you can start any of them now.</p>
+    <ol class="path">${pathHtml}</ol>
+    <div class="section-h"><h2>All lessons</h2></div>
     <p class="muted">Open any lesson to watch it. Each one unlocks the next once your level holds across sessions.</p>
     <div class="legend">${[1, 2, 3].map(t => `<span><i class="tier t${t}"></i>${TIERS[t]}</span>`).join('')}</div>
-    <div class="section-h"><h2>Skills</h2></div>
+    <div class="section-h"><h3>Skills</h3></div>
     <div class="tracks">${block('skill')}</div>
-    <div class="section-h"><h2>Subjects and style</h2></div>
+    <div class="section-h"><h3>Subjects and voice</h3></div>
     <div class="tracks">${block('subject')}</div>`;
   el.querySelectorAll('details[data-ex]').forEach(d => {
     let player = null;
@@ -134,6 +171,7 @@ function renderCurriculum() {
     });
   });
   el.querySelectorAll('[data-try]').forEach(b => b.onclick = () => practise(b.dataset.try, 8));
+  el.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => runProject(projectById(b.dataset.proj)));
 }
 function practise(id, reps) {
   runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: EXERCISES[id].multiStroke ? Math.min(4, reps) : reps, adaptive: true,
@@ -144,7 +182,20 @@ function practise(id, reps) {
 function renderSketchbook() {
   const el = $('#view-sketchbook');
   const sk = [...state.sketches].reverse();
-  el.innerHTML = `<h1>Sketchbook</h1><p class="muted">Your free studies from Step 5, newest first.</p>
+  const made = PROJECTS.filter(p => P.projectHistory(state, p.id).length);
+  const studio = made.map(p => {
+    const h = P.projectHistory(state, p.id), now = h[h.length - 1], then = h.length > 1 ? h[0] : null;
+    return `<div class="sproj"><h3>${esc(p.title)}</h3>
+      <div class="pair">${then ? `<figure><img src="${then.final}" alt=""><figcaption>Then · ${esc(then.date)}</figcaption></figure>` : ''}
+        <figure><img src="${now.final}" alt=""><figcaption>${then ? 'Now' : 'Made'} · ${esc(now.date)}</figcaption></figure></div>
+      ${now.next ? `<div class="small"><b>Next time:</b> ${esc(now.next)}</div>` : ''}
+      <details class="small"><summary>Thumbnails and reflection</summary><img src="${now.thumbs}" alt="" class="thumbs">
+        ${Object.entries(now.answers || {}).filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(HABITS[k] || k)}:</b> ${esc(v)}</div>`).join('')}</details></div>`;
+  }).join('');
+  el.innerHTML = `<h1>Sketchbook</h1>
+    <div class="section-h"><h2>Studio</h2></div>
+    ${made.length ? `<div class="sprojs">${studio}</div>` : `<div class="empty">Your studio projects will collect here, with each one side by side with its earlier version when you make it again.</div>`}
+    <div class="section-h"><h2>Free studies</h2></div>
     ${sk.length ? `<div class="sketches">${sk.map(s => `
       <div class="sk"><img src="${s.thumb}" alt="">
         <div class="meta"><div>${esc(s.prompt)}</div>
@@ -389,6 +440,7 @@ async function runSession(steps, { kind }) {
 
   setSteps(steps, steps.length);
   tools({ skip: false });
+  pad.brush = null;
   pad.clear(); pad.setGuides([]);
   pad.enabled = false;
   setBrief(completed ? 'Session complete' : 'Session ended', '', '');
@@ -427,6 +479,7 @@ async function runDrills(step, sid, used, warmed) {
     const spec = ex.generate(level, pad.W, pad.H, { hand: state.settings.hand });
     window.__freehandsSpec = spec; // for automated tests
 
+    pad.brush = ex.brush ? spec.brush : null;
     pad.clear(); pad.setGuides(spec.guides); pad.enabled = true;
     $('#s-fb').hidden = true;
     setBrief(ex.name, spec.hint, `${k + 1} / ${step.reps} · level ${level.toFixed(1)}`);
@@ -486,6 +539,7 @@ async function runDrills(step, sid, used, warmed) {
 
 async function runSketch(step, sid) {
   const p = step.prompt;
+  pad.brush = null;
   pad.clear(); pad.setGuides([]); pad.enabled = true;
   setBrief('Free study', p.text, '');
   const make = p.demo ? promptDemo(p.demo) : null;
@@ -521,6 +575,126 @@ async function runSketch(step, sid) {
   if (state.sketches.length > 120) state.sketches.splice(0, state.sketches.length - 120);
   save();
   return r2 === 'cancel' ? 'cancel' : 'ok';
+}
+
+
+// ---------------------------------------------------------------- Studio project runner
+const rectPts = r => [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
+function thumbFrames(W, H, n) {
+  const gap = Math.min(W, H) * 0.05, aspect = 1.3;
+  const w = Math.min((W - (n + 1) * gap) / n, (H - 2 * gap) * aspect), h = w / aspect;
+  const x0 = (W - n * w - (n - 1) * gap) / 2, y = (H - h) / 2;
+  return Array.from({ length: n }, (_, i) => ({ x: x0 + i * (w + gap), y, w, h }));
+}
+function closeStudio() {
+  stopTimer(); hideCard();
+  pad.clear(); pad.setGuides([]); pad.brush = null; pad.enabled = true;
+  sessEl.hidden = true; document.body.style.overflow = '';
+  show(view);
+}
+async function runProject(proj) {
+  S.cancel = false;
+  sessEl.hidden = false; document.body.style.overflow = 'hidden';
+  pad.resize(); pad.clear(); pad.setGuides([]); pad.brush = null; pad.enabled = false;
+  const phases = [{ kind: 'p', title: 'Envision' }, { kind: 'p', title: 'Make' }, { kind: 'p', title: 'Reflect' }];
+  setSteps(phases, 0); tools({ skip: false }); setBrief(proj.title, '', 'Studio project'); setProgress(0);
+  const make = proj.demo ? promptDemo(proj.demo) : null;
+  const before = P.projectHistory(state, proj.id), lastNext = P.lastNextStep(state);
+  let r = await demoCard({
+    kicker: before.length ? 'Studio project · then and now' : 'Studio project', title: proj.title, make, text: proj.brief,
+    note: `${proj.thumbs.n} thumbnails in ${proj.thumbs.minutes} minutes, then ${proj.draw.minutes} minutes on one.` + (lastNext ? ` Last time you said you would try: “${lastNext.next}”` : ''),
+    btn: 'Start thumbnails' });
+  if (r === 'cancel') return closeStudio();
+
+  // 1. Envision: small thumbnails, side by side
+  const frames = thumbFrames(pad.W, pad.H, proj.thumbs.n);
+  const frameGuides = frames.map(f => ({ type: 'polygon', pts: rectPts(f), style: 'guide' }));
+  pad.clear(); pad.setGuides(frameGuides); pad.enabled = true;
+  setBrief('Thumbnails', proj.thumbs.text, 'Envision');
+  tools({ undo: true, clear: true, done: true, skip: false });
+  startTimer(proj.thumbs.minutes * 60, true);
+  r = await waitFor(fin => { S.onDone = () => { if (pad.strokes.length) fin('done'); }; });
+  stopTimer();
+  if (r === 'cancel') return closeStudio();
+  const thumbStrokes = pad.strokes.slice();
+  const thumbsImg = pad.thumbnail(720, frames.map(f => ({ type: 'polygon', pts: rectPts(f), style: 'frame' })));
+
+  // 2. Choose one
+  pad.enabled = false; tools({ skip: false });
+  setBrief('Pick one', 'Tap the thumbnail you want to develop.', 'Envision');
+  let idx = -1, unhook = null;
+  r = await waitFor(fin => {
+    const h = e => {
+      const rc = pad.c.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+      const i = frames.findIndex(f => x > f.x && x < f.x + f.w && y > f.y && y < f.y + f.h);
+      if (i >= 0) { idx = i; fin('pick'); }
+    };
+    pad.c.addEventListener('pointerdown', h); unhook = () => pad.c.removeEventListener('pointerdown', h);
+  });
+  unhook?.();
+  if (r === 'cancel') return closeStudio();
+
+  // 3. Make: the chosen thumbnail stays in the corner as your plan
+  setSteps(phases, 1); setProgress(0.4);
+  const f = frames[idx];
+  const bw = Math.min(200, pad.W * 0.2), sc = bw / f.w, box = { x: 12, y: 12, w: bw, h: f.h * sc };
+  const inF = thumbStrokes.filter(st => st.some(p => p.x > f.x && p.x < f.x + f.w && p.y > f.y && p.y < f.y + f.h));
+  const plan = [{ type: 'polygon', pts: rectPts(box), style: 'frame' },
+    ...inF.map(st => ({ type: 'polyline', pts: st.map(p => ({ x: box.x + (p.x - f.x) * sc, y: box.y + (p.y - f.y) * sc })), style: 'thumb' }))];
+  pad.clear(); pad.setGuides(plan); pad.enabled = true;
+  setBrief('Develop it', proj.draw.text, 'Make');
+  let timing = false;
+  for (;;) {
+    tools({ undo: true, clear: true, done: true, skip: false, demo: !!make, doneLabel: 'Finish' });
+    pad.enabled = true;
+    if (!timing) { startTimer(proj.draw.minutes * 60, true); timing = true; }
+    r = await waitFor(fin => { S.onDone = () => { if (pad.strokes.length) fin('done'); }; S.onDemo = () => fin('demo'); });
+    if (r !== 'demo') break;
+    pad.enabled = false;
+    if (await demoCard({ title: proj.title, make, btn: 'Back to my drawing' }) === 'cancel') { r = 'cancel'; break; }
+  }
+  stopTimer();
+  if (r === 'cancel') return closeStudio();
+  const finalImg = pad.thumbnail(720);
+
+  // 4. Reflect
+  setSteps(phases, 2); setProgress(0.8);
+  pad.enabled = false; tools({ skip: false });
+  setBrief('Reflect', 'A few honest answers. They come back next time.', 'Reflect');
+  const qs = proj.habits.filter(h => QUESTIONS[h]);
+  let rating = 0;
+  card(`<div class="muted small">Reflect</div><h2>${esc(proj.title)}</h2>
+    <img class="final" src="${finalImg}" alt="">
+    <div class="refl">${qs.map(h => `<label><span>${esc(HABITS[h])}</span>${esc(QUESTIONS[h])}<textarea data-h="${h}"></textarea></label>`).join('')}
+      <label><span>Overall</span>Rate it against what you were aiming for, not against anyone else.<div class="rate">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div></label>
+      <label><span>Reflect</span>Next time I will…<textarea id="next"></textarea></label></div>
+    <button class="primary" id="savep">Save to studio</button>`);
+  $('#s-card').firstElementChild.classList.add('wide');
+  document.querySelectorAll('.refl .rate button').forEach(b => b.onclick = () => {
+    rating = +b.dataset.n;
+    document.querySelectorAll('.refl .rate button').forEach(x => x.classList.toggle('on', +x.dataset.n <= rating));
+  });
+  r = await waitFor(fin => { $('#savep').onclick = () => fin('save'); });
+  if (r === 'cancel') return closeStudio();
+  const answers = {};
+  document.querySelectorAll('.refl textarea[data-h]').forEach(t => { answers[t.dataset.h] = t.value.trim(); });
+  const entry = { id: proj.id, date: new Date().toISOString().slice(0, 10), thumbs: thumbsImg, final: finalImg, rating, answers, next: $('#next').value.trim() };
+  hideCard();
+  state.projects.push(entry);
+  if (state.projects.length > 60) state.projects.splice(0, state.projects.length - 60);
+  save();
+
+  // 5. Then and now
+  setProgress(1);
+  const prev = before[0];
+  card(`<h2>${prev ? 'Then and now' : 'In your studio'}</h2>
+    <div class="pair">${prev ? `<figure><img src="${prev.final}" alt=""><figcaption>Then · ${esc(prev.date)}</figcaption></figure>` : ''}
+      <figure><img src="${finalImg}" alt=""><figcaption>${prev ? 'Now' : 'Today'} · ${esc(entry.date)}</figcaption></figure></div>
+    ${prev && prev.next ? `<p class="small">Last time you said you would: “${esc(prev.next)}”. Did you?</p>` : `<p class="small muted">It comes back in ${proj.repeatDays / 7} weeks, so you can see the two side by side.</p>`}
+    <button class="primary" id="close">Close</button>`);
+  $('#s-card').firstElementChild.classList.add('wide');
+  await waitFor(fin => { $('#close').onclick = () => fin('close'); S.onCancel = () => fin('close'); });
+  closeStudio();
 }
 
 show('today');

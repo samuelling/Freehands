@@ -9,6 +9,7 @@ const STYLE = {
   target: { stroke: 'rgba(43,108,176,0.85)', width: 2, fill: 'rgba(43,108,176,0.18)', dash: [6, 5] },
   ref: { stroke: 'rgba(35,33,29,0.82)', width: 2.2, fill: 'rgba(35,33,29,0.82)' },
   frame: { stroke: 'rgba(35,33,29,0.2)', width: 1.2, fill: 'rgba(35,33,29,0.2)' },
+  thumb: { stroke: 'rgba(35,33,29,0.75)', width: 1.1, fill: 'rgba(35,33,29,0.75)' },
 };
 
 export class Pad {
@@ -21,6 +22,7 @@ export class Pad {
     this.guides = [];
     this.feedback = null; // {overlay, pointDev}
     this.enabled = true;
+    this.brush = null; // broad-brush width for mass drawing (notan), else null
     this.penSeen = !!opts.penSeen;
     this._raf = 0;
     this._bind();
@@ -98,22 +100,30 @@ export class Pad {
   draw() {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.W, this.H);
+    ctx.brushW = null;
     for (const g of this.guides) drawPrim(ctx, g);
-    if (this.feedback) for (const g of this.feedback.overlay || []) drawPrim(ctx, g);
+    if (this.feedback) for (const g of this.feedback.overlay || []) if (g.type !== 'raster') drawPrim(ctx, g);
     const fbLast = this.feedback?.pointDev ? this.strokes.length - 1 : -1;
+    ctx.brushW = this.brush;
     this.strokes.forEach((s, i) => drawStroke(ctx, s, i === fbLast ? this.feedback.pointDev : null));
     if (this.active) drawStroke(ctx, this.active, null);
+    ctx.brushW = null;
+    // feedback rasters go over the ink so you can see what you missed
+    if (this.feedback) for (const g of this.feedback.overlay || []) if (g.type === 'raster') drawPrim(ctx, g);
   }
 
   // Render all strokes onto a small JPEG for the sketchbook.
-  thumbnail(maxW = 360) {
+  thumbnail(maxW = 360, prims = []) {
     const k = maxW / this.W;
     const off = document.createElement('canvas');
     off.width = maxW; off.height = Math.round(this.H * k);
     const o = off.getContext('2d');
     o.fillStyle = '#fbf8f1'; o.fillRect(0, 0, off.width, off.height);
     o.scale(k, k);
+    o.brushW = this.brush;
     for (const s of this.strokes) drawStroke(o, s, null);
+    o.brushW = null;
+    for (const g of prims) drawPrim(o, g);
     return off.toDataURL('image/jpeg', 0.78);
   }
 }
@@ -139,7 +149,7 @@ export function drawStroke(ctx, s, pointDev, color) {
     const a = s[i - 1], b = s[i];
     ctx.beginPath();
     ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-    ctx.lineWidth = (pen ? 0.6 + 4.2 * Math.pow(b.p, 1.2) : 2.4) * k;
+    ctx.lineWidth = ctx.brushW ? ctx.brushW * (pen ? 0.75 + 0.4 * b.p : 1) : (pen ? 0.6 + 4.2 * Math.pow(b.p, 1.2) : 2.4) * k;
     if (pointDev) {
       const k = Math.round((cum[i] / total) * (pointDev.length - 1));
       ctx.strokeStyle = devColor(pointDev[k]);
@@ -168,6 +178,15 @@ export function drawPrim(ctx, g) {
       ctx.beginPath(); g.pts.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
       if (g.type === 'polygon') ctx.closePath();
       ctx.stroke(); break;
+    case 'raster': {
+      if (!g._cv) {
+        g._cv = document.createElement('canvas'); g._cv.width = g.w; g._cv.height = g.h;
+        g._cv.getContext('2d').putImageData(new ImageData(g.rgba, g.w, g.h), 0, 0);
+      }
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(g._cv, g.rect.x, g.rect.y, g.rect.w, g.rect.h);
+      break;
+    }
     case 'band': {
       const { pts, widths } = g, L = [], R = [];
       for (let i = 0; i < pts.length; i++) {
