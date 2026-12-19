@@ -25,7 +25,7 @@ const days = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12
 const r1 = x => Math.round(x * 10) / 10;
 
 export function freshTeacher() {
-  return { plan: null, plans: [], notebook: null, reviews: [], projects: [], requests: [], builds: [], pending: null, lastError: '' };
+  return { plan: null, plans: [], notebook: null, reviews: [], projects: [], requests: [], builds: [], path: null, pending: null, lastError: '' };
 }
 export function teacherOf(state) {
   if (!state.teacher) state.teacher = freshTeacher();
@@ -129,7 +129,8 @@ What you decide:
 - One free study: a subject and a focus, a few minutes long, chosen to work on what you see in the record and the drawings. Make it specific and doable on a tablet. Prefer subjects the student can see in front of them (an object, a corner, a plant, their own hand) and set "from_life": true for those: the app then asks them to photograph the subject before drawing, and you will see drawing and photo side by side next time. Use memory or invention only when that is the point.
 - Optionally a studio project: an existing one by id, or a new brief you write when the record calls for something the existing projects do not cover.
 - What goes in your notebook: your diagnosis of the student, goals with horizons, hypotheses you are testing, and things to watch. Update it; do not start over each time. Keep what still holds.
-- Requests for new drills the app cannot yet do, if you keep wanting one. The student will have them built.
+- Requests for new drills the app cannot yet do, if you keep wanting one. A developer builds them overnight as trials.
+- The route itself: "path" may rewrite the stages (order, grouping, names, outcomes, which lessons sit where, what to set aside for now) when the evidence shows the current route does not fit this student. Use lesson ids from the skill map, including planned ones you want built. Leave it null when the route still fits, and say why when you change it. The examiner still checks the route against the original global goals.
 
 How to teach:
 - Base everything on evidence in the record and the drawings. Name the evidence.
@@ -159,8 +160,10 @@ Answer with one JSON object and nothing else:
     "study": {"subject": "...", "focus": "...", "minutes": 4, "from_life": true, "demo": "one of ${PROMPT_DEMO_IDS.join(', ')}, or empty", "why": "..."},
     "project": null,
     "path_note": "one or two sentences: where they are on the path and what the next logical stage is"
-  }
+  },
+  "path": null
 }
+"path", when you change the route, is {"why": "...", "stages": [{"name": "...", "outcome": "...", "lessons": ["lesson-id", "..."], "projects": ["proj-id"]}], "set_aside": ["lesson-id"]} with 3 to 8 stages.
 "project" may instead be {"use": "proj-id", "why": "..."} or {"new": {"title": "...", "brief": "...", "stage": 1, "thumbs": {"n": 3, "minutes": 3, "text": "..."}, "draw": {"minutes": 12, "text": "..."}, "habits": ["observe", "envision"]}, "why": "..."}. Habits are from: ${Object.keys(HABITS).join(', ')}.`;
 
 const b64 = d => ({ media_type: d.slice(5, d.indexOf(';')), data: d.slice(d.indexOf(',') + 1) });
@@ -193,6 +196,7 @@ export function buildTeacherRequest(state, { note = '', model, resolveProject, p
   });
   content.push({ type: 'text', text: [
     `The path and its skills:\n${skillMapText()}`,
+    t.path ? `The route as you last rewrote it (${t.path.date}; why: ${t.path.why}):\n${t.path.stages.map((st, i) => `Stage ${i + 1}, ${st.name}: ${st.outcome}\n  lessons: ${st.lessons.join(', ')}${st.projects.length ? `\n  projects: ${st.projects.join(', ')}` : ''}`).join('\n')}${t.path.set_aside.length ? `\nSet aside: ${t.path.set_aside.join(', ')}` : ''}` : 'The route is still the original Path.',
     `Your notebook so far:\n${t.notebook ? JSON.stringify(t.notebook, null, 1) : '(empty: this is your first plan for this student)'}`,
     `The record:\n${JSON.stringify(data, null, 1)}`,
     imgs.length ? '' : 'There are no drawings yet.',
@@ -253,15 +257,30 @@ export function parseTeacher(text, state) {
     project = { id: proj.id, why: str(p.project.why, 300), created: proj };
   }
   if (!drills.length && !study) throw new Error('The plan had nothing the app could run.');
-  return { notebook, dropped, plan: { headline: str(p.headline, 120), message: str(p.message, 500), drills, study, project, path_note: str(p.path_note, 400) } };
+  return { notebook, dropped, path: parsePath(c.path, state), plan: { headline: str(p.headline, 120), message: str(p.message, 500), drills, study, project, path_note: str(p.path_note, 400) } };
+}
+
+// A rewritten route. Every lesson id must exist; live lessons the teacher left out of every
+// stage are not dropped silently: they go to "set aside" so the route still accounts for them.
+function parsePath(p, state) {
+  if (!p || !Array.isArray(p.stages) || p.stages.length < 3) return null;
+  const known = new Set(lessons().map(l => l.id)), projs = new Set([...PROJECTS.map(x => x.id), ...teacherOf(state).projects.map(x => x.id)]);
+  const stages = p.stages.slice(0, 8).map(st => ({ name: str(st.name, 60), outcome: str(st.outcome, 300),
+    lessons: [...new Set((st.lessons || []).filter(id => known.has(id)))], projects: (st.projects || []).filter(id => projs.has(id)) })).filter(st => st.name);
+  if (stages.length < 3) return null;
+  const placed = new Set(stages.flatMap(st => st.lessons));
+  const setAside = [...new Set((p.set_aside || []).filter(id => known.has(id) && !placed.has(id)))];
+  for (const l of lessons()) if (l.status === 'live' && l.exercises && !placed.has(l.id) && !setAside.includes(l.id)) setAside.push(l.id);
+  return { why: str(p.why, 800), stages, set_aside: setAside };
 }
 
 // Stores a parsed plan, carrying new projects into the teacher's own project list.
 export function adoptPlan(state, parsed, note = '') {
   const t = teacherOf(state);
   if (parsed.plan.project?.created) { t.projects.push(parsed.plan.project.created); delete parsed.plan.project.created; }
-  const entry = { id: 'p' + Date.now().toString(36), date: today(), note, plan: parsed.plan, dropped: parsed.dropped };
+  const entry = { id: 'p' + Date.now().toString(36), date: today(), note, plan: parsed.plan, dropped: parsed.dropped, rerouted: !!parsed.path };
   t.notebook = parsed.notebook;
+  if (parsed.path) t.path = { ...parsed.path, date: today() };
   // Build requests accumulate across plans; the nightly build reads this ledger.
   t.requests = t.requests || [];
   for (const b of parsed.notebook.build_requests) {
@@ -303,7 +322,7 @@ You do not see the teacher's notebook or its reasoning, on purpose: judge the ro
 Judge against:
 - The path's global goals (stages 1 to 5, given below), each stage's outcome, and its breadth of skills.
 - What a sound education for an adult beginner aiming to become an artist needs: observation and measuring, construction of form, value and design, drawing living subjects from life, making whole pictures, and developing deliberate choices of one's own. Drills must lead to drawings.
-- Signs of drift: the same few drills over and over; stalls left unaddressed or addressed only by repetition; skills that are open but never planned; no studio projects or too few free studies; plans that keep changing direction without reason; advancing in name while levels or drawings do not improve; neglecting seeing and design in favour of hand control; practice too sparse to progress.
+- Signs of drift: a rewritten route that quietly sets aside a global goal without reason; the same few drills over and over; stalls left unaddressed or addressed only by repetition; skills that are open but never planned; no studio projects or too few free studies; plans that keep changing direction without reason; advancing in name while levels or drawings do not improve; neglecting seeing and design in favour of hand control; practice too sparse to progress.
 - Also note what is going well and should be kept.
 
 Directives are binding on the teacher's next plans, so make each one concrete, checkable and few (at most four). Do not micromanage reps.
@@ -337,7 +356,8 @@ export function buildReviewRequest(state, { model, resolveProject }) {
   if (finals.length >= 2) content.push({ type: 'text', text: `Earliest studio project (${finals[0].date}):` }, img(finals[0].final),
     { type: 'text', text: `Latest studio project (${finals.at(-1).date}):` }, img(finals.at(-1).final));
   else if (finals.length) content.push({ type: 'text', text: `Studio project (${finals[0].date}):` }, img(finals[0].final));
-  content.push({ type: 'text', text: `Global goals and skills:\n${skillMapText()}\n\nThe record and the route:\n${JSON.stringify(data, null, 1)}\n\nReview the route.` });
+  const rw = t.path ? `\n\nThe teacher rewrote the route on ${t.path.date} (why: ${t.path.why}):\n${t.path.stages.map((st, i) => `Stage ${i + 1}, ${st.name}: ${st.outcome} — ${st.lessons.join(', ')}`).join('\n')}${t.path.set_aside.length ? `\nSet aside: ${t.path.set_aside.join(', ')}` : ''}` : '\n\nThe route is the original Path.';
+  content.push({ type: 'text', text: `Global goals and skills:\n${skillMapText()}${rw}\n\nThe record and the route:\n${JSON.stringify(data, null, 1)}\n\nReview the route.` });
   return { model, max_tokens: 1600, system: EXAMINER, messages: [{ role: 'user', content }] };
 }
 
@@ -376,6 +396,7 @@ export function teacherExport(state) {
     sessions: sessionStats(state),
     requests: (t.requests || []).map(({ key, ...r }) => r),
     notebook: t.notebook,
+    route: t.path || 'original',
     recent_plans: t.plans.slice(-5).map(e => ({ date: e.date, headline: e.plan.headline, drills: e.plan.drills.map(d => d.lesson), study: e.plan.study?.subject || null })),
     latest_review: t.reviews.at(-1) || null,
     skills: skillRows(state).map(({ recent_levels, ...r }) => r),

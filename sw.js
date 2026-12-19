@@ -2,7 +2,7 @@
 // Network first for the app's own files, so updates arrive as soon as you are online;
 // the cached copy is used when the network is not there. Nothing else is cached,
 // and requests to other sites (the Claude API) are never touched.
-const CACHE = 'sensei-v1';
+const CACHE = 'sensei-v2';
 const FILES = [
   './',
   'index.html',
@@ -37,16 +37,21 @@ const FILES = [
   'piano/js/analysis.js',
   'piano/js/app.js',
   'piano/js/audio.js',
+  'piano/js/curriculum.js',
   'piano/js/drills.js',
+  'piano/js/generic.js',
   'piano/js/input.js',
   'piano/js/notation.js',
   'piano/js/pieces.js',
   'piano/js/roll.js',
   'piano/js/runner.js',
+  'piano/js/sensei.js',
   'piano/js/sight.js',
   'piano/js/store.js',
+  'piano/js/teach.js',
   'piano/js/theory.js',
   'piano/js/ui.js',
+  'piano/js/drops/index.js',
   'piano/vendor/vexflow.js',
 ];
 self.addEventListener('install', e => {

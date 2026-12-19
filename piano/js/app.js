@@ -9,6 +9,8 @@ import { TechniqueDrill, SightDrill, RhythmDrill, PieceDrill, RHYTHMS, primary, 
 import { LEVELS } from './sight.js';
 import { importFile } from './pieces.js';
 import { median, fmt } from './analysis.js';
+import { viewPlacement, viewTeacher, viewPath, runTeacher, teacherOn, queueSync, whyPanel, mountDrop, DROPS } from './teach.js';
+import * as S from './sensei.js';
 
 const db = store.db;
 const main = document.getElementById('main');
@@ -75,7 +77,11 @@ function show() {
   main.innerHTML = '';
   document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === '#' + route.split('/')[0]));
   const [r, sub] = route.split('/');
+  const rerender = () => { if (location.hash.slice(1).split('/')[0] === r) show(); };
   if (r === 'workshop') viewWorkshop(sub || 'technique');
+  else if (r === 'placement') viewPlacement(main, { setCurrent: d => { current = d; }, done: rerender });
+  else if (r === 'teacher') viewTeacher(main, { rerender });
+  else if (r === 'path') viewPath(main, { rerender });
   else if (r === 'progress') viewProgress();
   else if (r === 'settings') viewSettings();
   else viewToday();
@@ -139,16 +145,31 @@ const STEPS = [
   { key: 'wrap', title: 'Wrap-up', mins: 1 },
 ];
 
+// The teacher's steps, when there is a fresh plan; else the standard five.
+const TITLES = { rhythm: 'Rhythm', tech: 'Technique', piece: 'Passage work', sight: 'Sight-reading', drop: 'New drill', wrap: 'Wrap-up' };
+const MINS = { rhythm: 2, tech: 6, piece: 6, sight: 5, drop: 4, wrap: 1 };
+function teacherSteps(tp) {
+  return [...tp.plan.steps.map((st, i) => ({ ...st, key: 's' + i, title: TITLES[st.kind], mins: MINS[st.kind] })), { key: 'wrap', kind: 'wrap', title: 'Wrap-up', mins: 1 }];
+}
 function todayPlan() {
-  const d = db();
-  if (!d.today || d.today.date !== store.today()) {
-    d.today = { date: store.today(), step: 0, plan: { rhythm: pickRhythm(), tech: pickTechnique(), piece: pickPassage() }, results: {}, started: Date.now(), saved: false };
+  const d = db(), tp = teacherOn() && !d.useStandard ? S.teacherOf(d).plan : null, fresh = tp && !tp.used ? tp : null;
+  const stale = d.today && fresh && d.today.planId !== fresh.id && !Object.keys(d.today.results || {}).length;
+  if (!d.today || d.today.date !== store.today() || stale) {
+    d.today = fresh ? { date: store.today(), step: 0, planId: fresh.id, steps: teacherSteps(fresh), plan: {}, results: {}, started: Date.now(), saved: false }
+      : { date: store.today(), step: 0, plan: { rhythm: pickRhythm(), tech: pickTechnique(), piece: pickPassage() }, results: {}, started: Date.now(), saved: false };
     store.save();
   }
+  if (!d.today.steps) d.today.steps = STEPS.map(x => ({ ...x, kind: x.key }));
   return d.today;
 }
 
-function stepSummary(key, res, plan) {
+function stepSummary(key, res, plan, st = {}) {
+  if (st.planned) {
+    if (key === 'rhythm') plan = { ...plan, rhythm: st.pattern };
+    if (key === 'tech') plan = { ...plan, tech: st.id };
+    if (key === 'piece') plan = { ...plan, piece: { id: st.piece, mode: st.mode, bars: st.bars } };
+  }
+  if (key === 'drop') { const d = DROPS.find(x => x.exercise.id === st.exercise); return res ? `${res.name}: ${res.passes}/${res.attempts} clean` : d ? d.exercise.name : st.exercise; }
   if (key === 'rhythm') return res ? `${res.name}: scatter ±${fmt(res.sd)} ms` : RHYTHMS.find((r) => r.id === plan.rhythm)?.name;
   if (key === 'tech') return res ? `${T.techLabel(res.id)}: ${res.passes}/${res.attempts} clean${res.threshold ? `, threshold ${res.threshold.toFixed(1)} notes/s` : ''}` : T.techLabel(plan.tech);
   if (key === 'piece') {
@@ -169,6 +190,20 @@ function viewToday() {
   wrap.append(h('div', { class: 'today-head' },
     h('div', {}, h('h2', {}, 'Today'), h('div', { class: 'muted' }, new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
     h('div', { class: 'today-meta' }, h('div', { class: 'big' }, `${mins} min`), h('div', { class: 'muted small' }, 'practised today'))));
+  if (!db().placement?.done) {
+    wrap.append(h('div', { class: 'card placement-cta' },
+      h('h3', {}, 'Start with a placement'),
+      h('p', {}, 'About 12 minutes of adaptive tests (pulse, scales, coordination, reading) that find your level. ', teacherOn() ? 'Your teacher then plans your first lessons from it.' : 'Add your Claude key on the Teacher page and a teacher plans your first lessons from it.'),
+      h('a', { class: 'btn primary', href: '#placement' }, db().placement?.answers ? 'Continue the placement' : 'Start the placement')));
+  }
+  if (t.planId) {
+    const tp = S.teacherOf(db()).plan;
+    if (tp && tp.id === t.planId) wrap.append(h('div', { class: 'card tmsg' }, h('div', { class: 'k' }, 'From your teacher: ' + tp.plan.headline), h('p', {}, tp.plan.message),
+      tp.plan.path_note ? h('p', { class: 'muted small' }, tp.plan.path_note) : null,
+      h('div', { class: 'small' }, h('a', { href: '#teacher' }, 'Notebook and route'), ' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); db().useStandard = true; db().today = null; store.save(true); show(); } }, 'use the standard session instead'))));
+  } else if (db().useStandard && teacherOn()) {
+    wrap.append(h('p', { class: 'small' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); db().useStandard = false; db().today = null; store.save(true); show(); } }, 'Back to your teacher’s plan')));
+  }
   if (first) {
     wrap.append(h('div', { class: 'card intro' },
       h('p', {}, h('b', {}, 'How this works. '), 'Each step measures one skill from your MIDI keyboard and adjusts itself: play cleanly twice and it gets harder, slip once and it eases off. Over a few sessions that settles on your threshold for each skill — the speed or difficulty you get right about 70% of the time — and that number is what you watch go up.'),
@@ -182,18 +217,23 @@ function viewToday() {
   const draw = () => {
     teardown();
     ol.innerHTML = '';
-    STEPS.forEach((st, i) => {
+    t.steps.forEach((st0, i) => {
+      const st = { ...st0, planned: !!t.planId };
       const res = t.results[st.key];
       const active = i === t.step;
       const li = h('li', { class: 'step' + (active ? ' active' : '') + (res || i < t.step ? ' done' : '') },
         h('div', { class: 'step-head', onclick: () => { if (!active) { t.step = i; store.save(); draw(); } } },
           h('span', { class: 'num' }, res ? '✓' : String(i + 1)),
-          h('div', { class: 'grow' }, h('div', { class: 'step-title' }, st.title, h('span', { class: 'muted small' }, ` · ~${st.mins} min`)), h('div', { class: 'step-sum' }, stepSummary(st.key, res, t.plan)))));
+          h('div', { class: 'grow' }, h('div', { class: 'step-title' }, st.title, h('span', { class: 'muted small' }, ` · ~${st.mins} min`)), h('div', { class: 'step-sum' }, stepSummary(st.kind, res, t.plan, st)),
+            st.planned && st.focus ? h('div', { class: 'focusline' }, 'Focus: ' + st.focus) : null,
+            st.planned && st.why && active ? h('div', { class: 'muted small' }, st.why) : null)));
       ol.append(li);
       if (active) {
         const body = h('div', { class: 'step-body' });
         li.append(body);
-        mountStep(st.key, body, t, () => { t.step = Math.min(STEPS.length - 1, i + 1); store.save(); draw(); li.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+        const wp = st.kind !== 'wrap' && whyPanel(st.kind);
+        if (wp) body.append(wp);
+        mountStep(st, body, t, () => { t.step = Math.min(t.steps.length - 1, i + 1); store.save(); draw(); li.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
       }
     });
   };
@@ -204,9 +244,10 @@ function nextRow(onNext, label = 'Next step →') {
   return h('div', { class: 'row next' }, h('button', { class: 'btn', onclick: onNext }, label));
 }
 
-function mountStep(key, body, t, next) {
+function mountStep(st, body, t, next) {
+  const key = st.kind, planned = !!t.planId;
   const finish = (res) => {
-    t.results[key] = res;
+    t.results[st.key] = res;
     store.save();
     const btn = body.querySelector('.next button');
     if (btn) { btn.classList.add('primary'); btn.textContent = 'Done — next step →'; }
@@ -215,15 +256,15 @@ function mountStep(key, body, t, next) {
   if (key === 'rhythm') {
     const el = h('div');
     body.append(el, nextRow(next, 'Skip →'));
-    current = new RhythmDrill(el, { pattern: t.plan.rhythm, attempts: 2, onDone: finish });
+    current = new RhythmDrill(el, { pattern: planned ? st.pattern : t.plan.rhythm, attempts: planned ? st.attempts : 2, onDone: finish });
   } else if (key === 'tech') {
     const el = h('div');
-    const change = h('button', { class: 'btn small ghost', onclick: () => { t.plan.tech = pickTechnique(); store.save(); show(); } }, 'Pick something else');
+    const change = planned ? null : h('button', { class: 'btn small ghost', onclick: () => { t.plan.tech = pickTechnique(); store.save(); show(); } }, 'Pick something else');
     body.append(el, h('div', { class: 'row next' }, change, h('button', { class: 'btn', onclick: next }, 'Next step →')));
-    current = new TechniqueDrill(el, { id: t.plan.tech, attempts: 8, onDone: finish });
+    current = new TechniqueDrill(el, { id: planned ? st.id : t.plan.tech, attempts: planned ? st.attempts : 8, onDone: finish });
   } else if (key === 'piece') {
-    const pl = t.plan.piece || pickPassage();
-    t.plan.piece = pl;
+    const pl = planned ? { id: st.piece, mode: st.mode, bars: st.bars } : (t.plan.piece || pickPassage());
+    if (!planned) t.plan.piece = pl;
     const meta = pl && db().pieces.find((p) => p.id === pl.id);
     const notes = meta && store.getPieceNotes(meta.id);
     if (!meta || !notes) {
@@ -233,8 +274,8 @@ function mountStep(key, body, t, next) {
     }
     const el = h('div');
     body.append(el, nextRow(next));
-    current = new PieceDrill(el, { piece: meta, notes, mode: pl.mode, bars: pl.bars, attempts: pl.mode === 'run' ? 1 : 5, onDone: (res) => {
-      if (pl.mode === 'run') { // after a first play-through, switch to drilling its weakest bars
+    current = new PieceDrill(el, { piece: meta, notes, mode: pl.mode, bars: pl.bars, attempts: planned ? st.attempts : pl.mode === 'run' ? 1 : 5, onDone: (res) => {
+      if (pl.mode === 'run' && !planned) { // after a first play-through, switch to drilling its weakest bars
         const w = weakestWindow(meta, 2);
         if (w) { t.plan.piece = { id: meta.id, mode: 'drill', bars: [w.a, w.b] }; store.save(); }
       }
@@ -243,17 +284,28 @@ function mountStep(key, body, t, next) {
   } else if (key === 'sight') {
     const el = h('div');
     body.append(el, nextRow(next));
-    current = new SightDrill(el, { count: 4, onDone: (res) => { finish(res); next(); } });
+    current = new SightDrill(el, { count: planned ? st.count : 4, onDone: (res) => { finish(res); next(); } });
+  } else if (key === 'drop') {
+    const el = h('div');
+    body.append(el, nextRow(next));
+    current = mountDrop(el, st.exercise, { attempts: st.attempts, focus: st.focus, onDone: finish });
   } else {
     const mins = Math.round((db().day[store.today()] || 0) / 60);
-    const items = STEPS.slice(0, 4).map((st) => h('li', {}, h('b', {}, st.title + ': '), t.results[st.key] ? stepSummary(st.key, t.results[st.key], t.plan) : h('span', { class: 'muted' }, 'skipped')));
+    const items = t.steps.filter(x => x.kind !== 'wrap').map((x) => h('li', {}, h('b', {}, x.title + ': '), t.results[x.key] ? stepSummary(x.kind, t.results[x.key], t.plan, { ...x, planned }) : h('span', { class: 'muted' }, 'skipped')));
     body.append(h('p', {}, `${mins} minutes of measured practice today.`), h('ul', { class: 'wrap' }, items),
       compareToLast(t),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#progress' }, 'See progress'), h('a', { class: 'btn ghost', href: '#workshop' }, 'Keep going in the workshop')));
     if (!t.saved) {
-      db().sessions.push({ date: t.date, results: t.results, mins });
+      db().sessions.push({ date: t.date, results: t.results, mins, ...(t.planId ? { planId: t.planId } : {}) });
       t.saved = true;
-      store.save();
+      const tp = S.teacherOf(db()).plan;
+      if (t.planId && tp && tp.id === t.planId) tp.used = true;
+      store.save(true);
+      queueSync();
+      if (teacherOn() && Object.keys(t.results).length) {
+        body.append(h('p', { class: 't-status' }));
+        runTeacher({});
+      }
     }
   }
 }
@@ -295,13 +347,14 @@ function importBox(onAdded) {
 
 // ------------------------------------------------------------- workshop
 function viewWorkshop(tab) {
-  const tabs = [['technique', 'Technique'], ['pieces', 'Pieces'], ['sight', 'Sight-reading'], ['rhythm', 'Rhythm']];
+  const tabs = [['technique', 'Technique'], ['pieces', 'Pieces'], ['sight', 'Sight-reading'], ['rhythm', 'Rhythm'], ...DROPS.map(d => ['drop:' + d.exercise.id, d.exercise.name])];
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#workshop/${k}`, class: k === tab ? 'on' : '' }, l))));
   const el = h('div', { class: 'card' });
   main.append(el);
   if (tab === 'technique') current = new TechniqueDrill(el, { id: db().ws?.tech || pickTechnique(), attempts: 0, picker: true });
   else if (tab === 'sight') current = new SightDrill(el, { count: 0, controls: true });
   else if (tab === 'rhythm') current = new RhythmDrill(el, { pattern: 'p32', attempts: 0, picker: true });
+  else if (tab.startsWith('drop:')) current = mountDrop(el, tab.slice(5));
   else viewPieces(el);
   if (tab === 'technique') {
     const d = current;

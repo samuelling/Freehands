@@ -130,3 +130,33 @@ canvas.chart { width: 100%; display: block; }
 label.inline { display: inline-flex; align-items: center; gap: 6px; }
 
 .home-arrow { font-size: 26px; line-height: 1; margin-right: 6px; color: var(--accent); font-style: normal; }
+.trial-tag { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); border: 1px dashed var(--accent); border-radius: 999px; padding: 1px 7px; margin-left: 10px; vertical-align: 3px; }
+.focusline { color: var(--accent); font-size: 13.5px; margin-top: 4px; }
+
+/* Sensei additions: placement, teacher, route, why panels */
+.k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 4px; }
+.k:first-child { margin-top: 0; }
+.placement-cta, .tmsg { border-left: 3px solid var(--accent); }
+.placement-cta h3 { margin-top: 0; }
+.tmsg p { font: 17px/1.45 var(--serif); margin: 4px 0; }
+.t-status { color: var(--accent); font-style: italic; }
+.t-note { width: 100%; min-height: 64px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; background: var(--paper); }
+.tsteps li { margin: 8px 0; }
+.bad { color: var(--bad); } .ok { color: var(--ok); }
+.pl-q { display: block; margin: 12px 0; font-weight: 500; }
+.pl-q textarea, .pl-q input:not([type]) { display: block; width: 100%; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: 400 14px var(--sans); background: var(--paper); }
+.pl-q textarea { min-height: 60px; }
+.pl-r { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-weight: 400; }
+.pl-prog { display: flex; gap: 6px; margin: 10px 0 6px; }
+.pl-prog span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: #efe7d8; color: var(--muted); }
+.pl-prog span.on { background: var(--ink); color: var(--paper); } .pl-prog span.done { background: var(--ok); color: #fff; }
+.pl-tab td { padding: 4px 18px 4px 0; }
+.route { list-style: none; padding: 0; }
+.route > li { display: grid; grid-template-columns: 40px 1fr; gap: 12px; margin: 14px 0; }
+.route .st-n { width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; font-weight: 600; }
+.route p { margin: 2px 0 4px; }
+.drop-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+details.why { margin: 8px 0; border-left: 2px solid var(--accent); padding: 2px 0 2px 12px; }
+details.why summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+details.why dt { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 6px; }
+details.why dd { margin: 0 0 4px; font-size: 13.5px; }

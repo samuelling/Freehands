@@ -54,3 +54,6 @@ export async function askTeacher(state, opts) {
 export async function askExaminer(state, opts) {
   return parseReview(await call(buildReviewRequest(state, { ...opts, model: claudeSettings.model })));
 }
+
+// Any other caller (the piano teacher) builds its own request and parses the text itself.
+export async function callClaude(body) { return call(body); }

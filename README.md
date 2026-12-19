@@ -6,6 +6,12 @@ Drawing and piano lessons that adapt to one learner. Live at **https://linglab.o
 - `/draw/` — **Drawing** (formerly Freehands), described below.
 - `/piano/` — **Piano** (formerly Pianono, `piano/README.md`). Needs Chrome and a MIDI keyboard.
 
+Both apps are taught by their own Claude teacher (separate notebooks), checked by their own independent examiner, and can be rebuilt as they go:
+
+- **Lessons**: each teacher plans every session from the record (and the drawings, or the MIDI measures), and asks for drills the app does not have; a nightly build makes them as trials (drawing: `js/drills/`; piano: `piano/js/drops/`).
+- **Structure**: each teacher may rewrite its app's route (stages, order, grouping, what to set aside); the original Path stays as the examiner's reference and is one tap away.
+- **Piano placement**: a 12-minute adaptive assessment (pulse, scales, coordination, reading) whose results seed the piano teacher's first plan and build requests.
+
 Both apps keep their data in this browser (same origin, so earlier Freehands and Pianono progress carries over), share the Dropbox sync and the Claude teacher machinery, and each has its own teacher.
 
 ---

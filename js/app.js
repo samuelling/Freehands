@@ -273,6 +273,7 @@ function whyHTML(w, label = 'Why are we doing this?') {
     ${row('What it trains', w.trains)}${row('Why it matters', w.why)}${row('How it is scored', w.scored)}${row('Where it shows up', w.later)}</dl></details>`;
 }
 
+let showOriginalPath = false;
 function renderCurriculum() {
   const el = $('#view-curriculum');
   const block = kind => CURRICULUM.tracks.filter(t => t.kind === kind).map(t => `
@@ -305,25 +306,36 @@ function renderCurriculum() {
   const tplan = teacherOn() ? T.teacherOf(state).plan : null;
   const inPlan = new Set(tplan ? tplan.plan.drills.map(d => d.lesson) : []);
   const chip = l => { const t = trackOf(l.id), st = P.lessonStatus(state, t.id, l); return `<span class="lchip s-${st}${inPlan.has(l.id) ? ' in-plan' : ''}"><i class="tier t${l.tier}"></i>${esc(l.name)}</span>`; };
-  const pathHtml = ps.stages.map(st => `
-    <li class="stage ${st.id === ps.current ? 'cur' : st.id < ps.current ? 'done' : ''}">
+  // The teacher may have rewritten the route; the original Path stays one tap away.
+  const tpath = teacherOn() ? T.teacherOf(state).path : null, useT = tpath && !showOriginalPath;
+  const byId = id => CURRICULUM.tracks.flatMap(t => t.lessons).find(l => l.id === id);
+  const live = l => l.status === 'live' && !l.studio;
+  const tStages = useT ? tpath.stages.map((st, i) => ({ id: i + 1, name: st.name, outcome: st.outcome, lessonsFull: st.lessons.map(byId).filter(Boolean), projects: st.projects })) : null;
+  const tCur = tStages ? (tStages.find(st => st.lessonsFull.some(l => live(l) && !P.isMastered(state, l)))?.id ?? tStages.length) : null;
+  const stagesShown = tStages || ps.stages, curShown = tStages ? tCur : ps.current;
+  const pathHtml = stagesShown.map(st => `
+    <li class="stage ${st.id === curShown ? 'cur' : st.id < curShown ? 'done' : ''}">
       <div class="st-n">${st.id}</div>
       <div class="st-body">
-        <div class="st-head"><h2>${esc(st.name)}</h2>${st.id === ps.current ? '<span class="badge b-current">you are here</span>' : ''}</div>
+        <div class="st-head"><h2>${esc(st.name)}</h2>${st.id === curShown ? '<span class="badge b-current">you are here</span>' : ''}</div>
         <p class="outcome">${esc(st.outcome)}</p>
         ${whyHTML(WHY_STAGE[st.id], 'Why this stage?')}
         <div class="lchips">${st.lessonsFull.map(chip).join('')}</div>
-        ${st.projects.map(id => {
+        ${st.projects.filter(projBy).map(id => {
           const p = projBy(id), h = P.projectHistory(state, id);
           return `<div class="proj"><div><div class="k">Studio project</div><b>${esc(p.title)}</b>
             <div class="small muted">${esc(p.brief)}${h.length ? ` Made ${h.length}×, last on ${esc(h[h.length - 1].date)}.` : ''}</div></div>
-            <button data-proj="${id}" class="${st.id === ps.current && !h.length ? 'primary' : ''}">${h.length ? 'Make again' : 'Start'}</button></div>`;
+            <button data-proj="${id}" class="${st.id === curShown && !h.length ? 'primary' : ''}">${h.length ? 'Make again' : 'Start'}</button></div>`;
         }).join('')}
       </div></li>`).join('');
   el.innerHTML = `
     <h1>Path</h1>
     <p class="muted">From first marks to your own work. Skills are drilled and measured every rep. Studio projects are where they become pictures, and you can start any of them now.</p>
-    ${tplan ? `<div class="tpanel"><div class="k">Your teacher’s route</div><p class="small">${esc(tplan.plan.path_note || tplan.plan.headline)}</p><p class="small muted">Lessons in the current plan are ringed below. The Path is the map; your teacher picks the way through it.</p></div>` : ''}
+    ${tpath ? `<div class="tpanel"><div class="k">${useT ? 'Your route, as your teacher reshaped it' : 'The original Path'}</div>
+      <p class="small">${useT ? `Rewritten on ${esc(tpath.date)}: ${esc(tpath.why)}` : 'The global route every plan is checked against.'}</p>
+      ${useT && tpath.set_aside.length ? `<p class="small muted">Set aside for now: ${tpath.set_aside.map(id => esc(byId(id)?.name || id)).join(', ')}.</p>` : ''}
+      <button class="linkish" id="path-toggle">${useT ? 'Show the original Path' : 'Show your route'}</button></div>` : ''}
+    ${tplan && !useT ? `<div class="tpanel"><div class="k">Your teacher’s route</div><p class="small">${esc(tplan.plan.path_note || tplan.plan.headline)}</p><p class="small muted">Lessons in the current plan are ringed below. The Path is the map; your teacher picks the way through it.</p></div>` : ''}
     <ol class="path">${pathHtml}</ol>
     <div class="section-h"><h2>All lessons</h2></div>
     <p class="muted">Open any lesson to watch it. Each one unlocks the next once your level holds across sessions.</p>
@@ -347,6 +359,7 @@ function renderCurriculum() {
   el.querySelectorAll('[data-retire]').forEach(b => b.onclick = () => { state.trials.retired[b.dataset.retire] = today(); delete state.trials.approved[b.dataset.retire]; save(); keepOpen(b.dataset.retire); });
   el.querySelectorAll('[data-unretire]').forEach(b => b.onclick = () => { delete state.trials.retired[b.dataset.unretire]; save(); keepOpen(b.dataset.unretire); });
   el.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => runProject(projBy(b.dataset.proj)));
+  const pt = $('#path-toggle'); if (pt) pt.onclick = () => { showOriginalPath = !showOriginalPath; show('curriculum'); };
 }
 function practise(id, reps) {
   runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: EXERCISES[id].multiStroke ? Math.min(4, reps) : reps, adaptive: true,

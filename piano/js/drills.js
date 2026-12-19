@@ -16,14 +16,14 @@ import * as audio from './audio.js';
 export const primary = { fn: null };
 export function setPrimary(fn) { primary.fn = fn; }
 
-function trackKeyboard(kb, colorFor) {
+export function trackKeyboard(kb, colorFor) {
   return onInput((ev) => {
     if (ev.type === 'on') kb.press(ev.note, colorFor ? colorFor(ev.note) : '#9cc3ee');
     else if (ev.type === 'off') kb.release(ev.note);
   });
 }
 
-function countdown() {
+export function countdown() {
   const el = h('div', { class: 'count' });
   return {
     el,
@@ -34,11 +34,11 @@ function countdown() {
   };
 }
 
-function stat(label, value, hint) {
+export function stat(label, value, hint) {
   return h('div', { class: 'stat' }, h('div', { class: 'v' }, value), h('div', { class: 'l' }, label), hint ? h('div', { class: 'hint' }, hint) : null);
 }
 
-function startButton(label, fn) {
+export function startButton(label, fn) {
   return h('button', { class: 'btn primary', onclick: fn }, label, h('span', { class: 'kbdhint' }, 'space · or tap pedal'));
 }
 
@@ -49,7 +49,7 @@ const sign = (x, d = 0) => {
 };
 const driftWord = (r) => (Math.abs(r) < 0.5 ? 'steady' : r > 0 ? 'rushing' : 'dragging');
 
-function moveText(mv, unit) {
+export function moveText(mv, unit) {
   if (!mv) return '';
   if (mv.move > 0) return `Two in a row: up to ${unit(mv.after)}.`;
   if (mv.move < 0) return `Down to ${unit(mv.after)}.`;
