@@ -7,13 +7,15 @@
 //   teacher.json          the teacher's notebook, build requests, recent plans and reviews
 //   builds.json           written by the nightly build: drills built or declined, and why
 
+// Sam's own Dropbox app ("Freehands Ling", app folder). An app key is public; PKCE needs no secret.
+const DEFAULT_APP = '82sz6jbblb3mv9y';
 const K = { app: 'freehands.dbxApp', tok: 'freehands.dbxToken', pkce: 'freehands.dbxPkce', last: 'freehands.dbxLast' };
 const get = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage off */ } };
 const tok = () => { try { return JSON.parse(get(K.tok) || 'null'); } catch { return null; } };
 
 export const dropbox = {
-  get appKey() { return get(K.app); }, set appKey(v) { set(K.app, v.trim()); },
+  get appKey() { return get(K.app) || DEFAULT_APP; }, set appKey(v) { set(K.app, v.trim()); },
   get connected() { return !!tok()?.refresh; },
   get lastSync() { return get(K.last); },
   redirectUri: () => location.origin + location.pathname,
