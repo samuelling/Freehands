@@ -60,40 +60,46 @@ export function masteryProgress(state, lesson) {
   }));
 }
 
-// First live, unmastered lesson in a track (skipping pen-only lessons without a pen).
+const lessonById = id => CURRICULUM.tracks.flatMap(t => t.lessons).find(l => l.id === id);
+const prereqsMet = (state, l) => (l.requires || []).every(id => isMastered(state, lessonById(id)));
+
+// First live, unmastered lesson in a track that you are able to do right now
+// (skips pen-only lessons without a pen, and lessons whose prerequisites are not passed).
 export function currentLesson(state, trackId) {
   const track = CURRICULUM.tracks.find(t => t.id === trackId);
-  const usable = track.lessons.filter(l => l.status === 'live' && (!l.needsPen || state.hasPen));
-  return usable.find(l => !isMastered(state, l)) || usable[usable.length - 1];
+  const usable = track.lessons.filter(l => l.status === 'live' && (!l.needsPen || state.hasPen) && prereqsMet(state, l));
+  return usable.find(l => !isMastered(state, l)) || usable[usable.length - 1] || null;
 }
 
 export function lessonStatus(state, trackId, lesson) {
   if (lesson.status !== 'live') return 'soon';
   if (lesson.needsPen && !state.hasPen) return 'needs-pen';
   if (isMastered(state, lesson)) return 'mastered';
+  if (!prereqsMet(state, lesson)) return 'locked';
   const cur = currentLesson(state, trackId);
-  if (cur && cur.id === lesson.id) return 'current';
-  const track = CURRICULUM.tracks.find(t => t.id === trackId);
-  const idx = track.lessons.indexOf(lesson), curIdx = track.lessons.findIndex(l => l.id === cur?.id);
-  return idx < curIdx ? 'mastered' : 'locked';
+  return cur && cur.id === lesson.id ? 'current' : 'locked';
 }
 
-// Today's guided session: warm-up → focus → technique → review → free study.
+// Today's guided session: warm-up → hand → seeing → technique or form → review → free study.
+// Seeing is in every session from day one: measuring by eye is where most drawing error comes from.
 export function planSession(state) {
   const steps = [];
-  steps.push({ kind: 'warmup', title: 'Warm-up', exercise: 'lines', reps: 6, adaptive: false,
-    why: 'Easy reps a little below your level. Not scored toward progress.' });
-  const focus = currentLesson(state, 'hand');
-  steps.push({ kind: 'focus', title: `Focus: ${focus.name}`, exercise: focus.exercises[0], reps: 16, adaptive: true,
-    why: 'The staircase keeps you right at the edge: about 4 passes for every miss.' });
-  const tech = currentLesson(state, 'technique');
-  steps.push({ kind: 'technique', title: `Technique: ${tech.name}`, exercise: tech.exercises[0], reps: 4, adaptive: true,
-    why: 'Marks as a set: angle, spacing, straightness, coverage.' });
+  const nDone = state.sessions.filter(s => s.done).length;
+  steps.push({ kind: 'warmup', title: 'Warm-up', exercise: 'lines', reps: 5, adaptive: false,
+    why: 'Easy reps a little below your level. Not scored.' });
+  const add = (kind, label, lesson, reps, why) => lesson && steps.push({ kind, title: `${label}: ${lesson.name}`, exercise: lesson.exercises[0], reps, adaptive: true, why, lesson: lesson.id });
+  const hand = currentLesson(state, 'hand'), see = currentLesson(state, 'seeing');
+  const tech = currentLesson(state, 'technique'), form = currentLesson(state, 'form');
+  add('focus', 'Hand', hand, 12, 'Four passes for every miss keeps you at your edge.');
+  add('seeing', 'Seeing', see, see && EXERCISES[see.exercises[0]].multiStroke ? 5 : 10, 'Measure by eye, then check against the truth.');
+  if (form && nDone % 2 === 1) add('form', 'Form', form, 8, 'Edges in depth.');
+  else add('technique', 'Technique', tech, 4, 'Marks as a set: angle, spacing, coverage.');
+  const inPlan = new Set(steps.map(s => s.lesson));
   const mastered = CURRICULUM.tracks.filter(t => t.kind === 'skill')
-    .flatMap(t => t.lessons.filter(l => l.status === 'live' && isMastered(state, l) && l.id !== focus.id))
-    .flatMap(l => l.exercises);
+    .flatMap(t => t.lessons.filter(l => l.status === 'live' && isMastered(state, l) && !inPlan.has(l.id)))
+    .flatMap(l => l.exercises).filter(id => !EXERCISES[id].multiStroke);
   if (mastered.length) steps.push({ kind: 'review', title: 'Review', exercises: mastered, reps: 4, adaptive: true,
-    why: 'Catch trials from lessons you have already passed, to check they have held.' });
+    why: 'Catch trials from lessons you have passed, to check they have held.' });
   const recent = new Set(state.sketches.slice(-6).map(s => s.prompt));
   const pool = PROMPTS.filter(p => !recent.has(p.text));
   const prompt = pool[Math.floor(Math.random() * pool.length)] || PROMPTS[0];

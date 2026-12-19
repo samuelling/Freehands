@@ -7,6 +7,8 @@ const STYLE = {
   ghost: { stroke: 'rgba(35,33,29,0.13)', width: 2, fill: 'rgba(35,33,29,0.07)' },
   guide: { stroke: 'rgba(181,83,45,0.75)', width: 1.5, fill: 'rgba(181,83,45,0.85)' },
   target: { stroke: 'rgba(43,108,176,0.85)', width: 2, fill: 'rgba(43,108,176,0.18)', dash: [6, 5] },
+  ref: { stroke: 'rgba(35,33,29,0.82)', width: 2.2, fill: 'rgba(35,33,29,0.82)' },
+  frame: { stroke: 'rgba(35,33,29,0.2)', width: 1.2, fill: 'rgba(35,33,29,0.2)' },
 };
 
 export class Pad {
@@ -123,7 +125,8 @@ function devColor(d) {
   return `hsl(${h},55%,${38 + 6 * x}%)`;
 }
 
-export function drawStroke(ctx, s, pointDev) {
+export function drawStroke(ctx, s, pointDev, color) {
+  const k = ctx.lwScale || 1;
   if (s.length < 2) return;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const pen = s[0].type === 'pen';
@@ -136,12 +139,12 @@ export function drawStroke(ctx, s, pointDev) {
     const a = s[i - 1], b = s[i];
     ctx.beginPath();
     ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-    ctx.lineWidth = pen ? 0.6 + 4.2 * Math.pow(b.p, 1.2) : 2.4;
+    ctx.lineWidth = (pen ? 0.6 + 4.2 * Math.pow(b.p, 1.2) : 2.4) * k;
     if (pointDev) {
       const k = Math.round((cum[i] / total) * (pointDev.length - 1));
       ctx.strokeStyle = devColor(pointDev[k]);
       ctx.lineWidth += 1;
-    } else ctx.strokeStyle = INK;
+    } else ctx.strokeStyle = color || INK;
     ctx.stroke();
   }
 }
@@ -149,14 +152,15 @@ export function drawStroke(ctx, s, pointDev) {
 export function drawPrim(ctx, g) {
   const st = STYLE[g.style] || STYLE.guide;
   ctx.save();
-  ctx.strokeStyle = st.stroke; ctx.lineWidth = st.width; ctx.fillStyle = st.fill;
-  ctx.setLineDash(st.dash || []);
+  const k = ctx.lwScale || 1;
+  ctx.strokeStyle = st.stroke; ctx.lineWidth = st.width * k; ctx.fillStyle = st.fill;
+  ctx.setLineDash((st.dash || []).map(d => d * k));
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   switch (g.type) {
     case 'line':
       ctx.beginPath(); ctx.moveTo(g.a.x, g.a.y); ctx.lineTo(g.b.x, g.b.y); ctx.stroke(); break;
     case 'dot':
-      ctx.beginPath(); ctx.arc(g.p.x, g.p.y, g.r || 5, 0, 2 * Math.PI); ctx.fillStyle = st.stroke; ctx.fill(); break;
+      ctx.beginPath(); ctx.arc(g.p.x, g.p.y, (g.r || 5) * Math.sqrt(k), 0, 2 * Math.PI); ctx.fillStyle = st.stroke; ctx.fill(); break;
     case 'ellipse':
       ctx.beginPath(); ctx.ellipse(g.e.cx, g.e.cy, g.e.a, g.e.b, g.e.rot, 0, 2 * Math.PI); ctx.stroke(); break;
     case 'polyline':

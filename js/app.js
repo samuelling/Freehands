@@ -1,5 +1,7 @@
 import { EXERCISES } from './core/exercises.js';
-import { CURRICULUM } from './core/curriculum.js';
+import { CURRICULUM, TIERS } from './core/curriculum.js';
+import { DEMOS, promptDemo } from './core/demos.js';
+import { DemoPlayer } from './ui/demo.js';
 import { pathLength } from './core/geometry.js';
 import * as P from './core/progress.js';
 import { Pad } from './ui/pad.js';
@@ -26,7 +28,17 @@ function save() {
 // ---------------------------------------------------------------- nav
 let view = 'today';
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+// Looping demo canvases on the current page. Stopped whenever the page changes.
+let pagePlayers = [];
+function stopPageDemos() { pagePlayers.forEach(p => p.stop()); pagePlayers = []; }
+function mountDemo(canvas, make, opts) { const p = new DemoPlayer(canvas, make, opts); pagePlayers.push(p); return p; }
+function demoForStep(step) {
+  if (step.kind === 'sketch') return step.prompt.demo ? promptDemo(step.prompt.demo) : null;
+  return DEMOS[step.exercise || step.exercises?.[0]] || null;
+}
+
 function show(v) {
+  stopPageDemos();
   view = v;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'view-' + v));
@@ -53,29 +65,29 @@ function renderToday() {
     <ol class="steps">
       ${todayPlan.map((s, i) => `
         <li class="step">
-          <div class="n">${i + 1}</div>
+          <div class="thumb">${demoForStep(s) ? `<canvas data-step="${i}"></canvas>` : ''}<span class="n">${i + 1}</span></div>
           <div>
-            <div class="what">${esc(s.title)}${s.kind === 'sketch' ? ` <span class="muted">· ${s.prompt.minutes} min</span>` : ''}</div>
+            <div class="what">${esc(s.title)}</div>
             <div class="why">${esc(s.kind === 'sketch' ? s.prompt.text : s.why)}</div>
           </div>
-          <div class="reps">${s.reps ? s.reps + ' reps' : ''}</div>
+          <div class="reps">${s.reps ? s.reps + (EXERCISES[s.exercise]?.multiStroke ? ' sets' : ' reps') : s.prompt.minutes + ' min'}</div>
         </li>`).join('')}
     </ol>
     <div class="cards">
-      ${['hand', 'technique'].map(tid => {
+      ${['hand', 'seeing', 'technique', 'form'].map(tid => {
         const track = CURRICULUM.tracks.find(t => t.id === tid);
         const l = P.currentLesson(state, tid);
+        if (!l) return `<div class="card"><div class="k">${esc(track.name)}</div><h3>Locked</h3><div class="muted small">Opens when you pass Straight lines.</div><div class="bar"><i style="width:0"></i></div></div>`;
         const prog = P.masteryProgress(state, l);
         const ex = l.exercises[0];
         const st = state.exercises[ex];
         const th = st?.log?.length ? st.log.at(-1).threshold : null;
-        return `<div class="card"><div class="k">${esc(track.name)}</div><h3>${esc(l.name)}</h3>
+        return `<div class="card"><div class="k">${esc(track.name)} · ${TIERS[l.tier]}</div><h3>${esc(l.name)}</h3>
           <div class="muted small">${th == null ? 'Not started' : `Level ${th.toFixed(1)} of ${EXERCISES[ex].masteryLevel} to pass`}</div>
           <div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div></div>`;
       }).join('')}
-      <div class="card"><div class="k">Input</div><h3>${state.hasPen ? 'Apple Pencil' : 'Mouse, trackpad or finger'}</h3>
-        <div class="muted small">${state.hasPen ? 'Pressure and tilt recorded. Line weight lessons are on.' : 'Line weight lessons unlock when you draw with a Pencil.'}</div></div>
     </div>`;
+  el.querySelectorAll('.thumb canvas').forEach(cv => mountDemo(cv, demoForStep(todayPlan[+cv.dataset.step])));
   $('#start').onclick = () => runSession(todayPlan, { kind: 'session' });
 }
 
@@ -91,24 +103,41 @@ function renderCurriculum() {
         ${t.lessons.map(l => {
           const s = P.lessonStatus(state, t.id, l);
           const label = { mastered: 'passed', current: 'current', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil' }[s];
-          const ex = l.exercises?.[0] && EXERCISES[l.exercises[0]];
-          const detail = ex ? `${esc(ex.ladder)} Pass when your level stays at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
+          const exId = l.exercises?.[0], ex = exId && EXERCISES[exId];
+          const detail = ex ? `<b>Harder means:</b> ${esc(ex.ladder)} Pass when your level holds at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
             : esc(l.plan || '');
           const prog = l.status === 'live' ? P.masteryProgress(state, l) : 0;
-          return `<li><details><summary><span>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
+          return `<li><details data-ex="${exId || ''}"><summary><span><i class="tier t${l.tier}" title="${TIERS[l.tier]}"></i>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
+            ${ex ? `<canvas class="demo sm"></canvas><div class="demo-cap sm"></div>` : ''}
             ${detail ? `<div class="plan">${detail}</div>` : ''}
-            ${l.status === 'live' ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>` : ''}
+            ${l.status === 'live' ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
+              <div class="btns"><button data-try="${exId}" ${ex.needsPen && !state.hasPen ? 'disabled' : ''}>Try it</button></div>` : ''}
           </details></li>`;
         }).join('')}
       </ul>
     </div>`).join('');
   el.innerHTML = `
     <h1>Curriculum</h1>
-    <p class="muted">Skills are trained with staircases and measured every rep. Subjects use those skills, with style built in as constraints and master copies. Each lesson unlocks the next once it holds across sessions.</p>
+    <p class="muted">Open any lesson to watch it. Each one unlocks the next once your level holds across sessions.</p>
+    <div class="legend">${[1, 2, 3].map(t => `<span><i class="tier t${t}"></i>${TIERS[t]}</span>`).join('')}</div>
     <div class="section-h"><h2>Skills</h2></div>
     <div class="tracks">${block('skill')}</div>
     <div class="section-h"><h2>Subjects and style</h2></div>
     <div class="tracks">${block('subject')}</div>`;
+  el.querySelectorAll('details[data-ex]').forEach(d => {
+    let player = null;
+    d.addEventListener('toggle', () => {
+      const cv = d.querySelector('canvas.demo');
+      if (!cv) return;
+      if (d.open && !player) player = mountDemo(cv, DEMOS[d.dataset.ex], { onCaption: t => { d.querySelector('.demo-cap').textContent = t; } });
+      else if (!d.open && player) { player.stop(); pagePlayers = pagePlayers.filter(p => p !== player); player = null; }
+    });
+  });
+  el.querySelectorAll('[data-try]').forEach(b => b.onclick = () => practise(b.dataset.try, 8));
+}
+function practise(id, reps) {
+  runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: EXERCISES[id].multiStroke ? Math.min(4, reps) : reps, adaptive: true,
+    why: 'Free practice. Counts toward your staircase.' }], { kind: 'practice' });
 }
 
 // ---------------------------------------------------------------- Sketchbook
@@ -169,9 +198,7 @@ function renderWorkshop() {
   el.querySelectorAll('.ex').forEach(card => {
     const id = card.dataset.ex;
     drawTrace(card.querySelector('canvas'), id);
-    card.querySelector('[data-act=practice]').onclick = () =>
-      runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: 12, adaptive: true,
-        why: 'Free practice. Counts toward your staircase.' }], { kind: 'practice' });
+    card.querySelector('[data-act=practice]').onclick = () => practise(id, 12);
     const rb = card.querySelector('[data-act=reset]');
     rb.onclick = () => {
       if (rb.dataset.armed) { delete state.exercises[id]; save(); renderWorkshop(); }
@@ -240,7 +267,8 @@ function drawTrace(cv, id) {
 
 // ---------------------------------------------------------------- Session runner
 const sessEl = $('#session');
-const S = { cancel: false, onStroke: null, onDone: null, onSkip: null, onTap: null, timer: 0, t0: 0, limit: 0, countdown: false };
+const S = { cancel: false, onStroke: null, onDone: null, onSkip: null, onTap: null, onDemo: null, timer: 0, t0: 0, limit: 0, countdown: false };
+let cardPlayer = null;
 const pad = new Pad($('#pad'), {
   penSeen: state.hasPen,
   onPen: () => { state.hasPen = true; save(); },
@@ -252,11 +280,12 @@ $('#t-undo').onclick = () => pad.undo();
 $('#t-clear').onclick = () => pad.clear();
 $('#t-done').onclick = () => S.onDone?.();
 $('#t-skip').onclick = () => S.onSkip?.();
-$('#s-exit').onclick = () => { S.cancel = true; [S.onDone, S.onSkip, S.onTap, S.onCancel].forEach(f => f?.('cancel')); };
+$('#t-demo').onclick = () => S.onDemo?.();
+$('#s-exit').onclick = () => { S.cancel = true; [S.onDone, S.onSkip, S.onTap, S.onDemo, S.onCancel].forEach(f => f?.('cancel')); };
 $('#s-fb').addEventListener('click', () => S.onTap?.());
 
-function tools({ undo = false, clear = false, done = false, skip = true, doneLabel = 'Done' }) {
-  $('#t-undo').hidden = !undo; $('#t-clear').hidden = !clear;
+function tools({ undo = false, clear = false, done = false, skip = true, demo = false, doneLabel = 'Done' }) {
+  $('#t-undo').hidden = !undo; $('#t-clear').hidden = !clear; $('#t-demo').hidden = !demo;
   $('#t-done').hidden = !done; $('#t-skip').hidden = !skip;
   $('#t-done').textContent = doneLabel;
 }
@@ -282,7 +311,22 @@ function stopTimer() { clearInterval(S.timer); $('#s-timer').textContent = ''; }
 function card(html) {
   const c = $('#s-card'); c.innerHTML = `<div class="inner">${html}</div>`; c.hidden = false; return c;
 }
-function hideCard() { $('#s-card').hidden = true; }
+function hideCard() { $('#s-card').hidden = true; if (cardPlayer) { cardPlayer.stop(); cardPlayer = null; } }
+// A card that shows the animated demo with its caption, and one button.
+async function demoCard({ kicker = '', title, make, text = '', note = '', btn = 'Begin' }) {
+  if (cardPlayer) { cardPlayer.stop(); cardPlayer = null; }
+  const c = card(`${kicker ? `<div class="muted small">${esc(kicker)}</div>` : ''}<h2>${esc(title)}</h2>
+    ${make ? `<canvas class="demo"></canvas><div class="demo-cap" id="demo-cap">&nbsp;</div>` : `<p class="prompt">${esc(text)}</p>`}
+    ${make && text ? `<p class="small muted">${esc(text)}</p>` : ''}
+    ${note ? `<p class="small muted">${esc(note)}</p>` : ''}
+    <button class="primary" id="go">${esc(btn)}</button>`);
+  c.firstElementChild.classList.toggle('wide', !!make);
+  if (make) cardPlayer = new DemoPlayer(c.querySelector('canvas.demo'), make, { onCaption: t => { const el = $('#demo-cap'); if (el) el.textContent = t; } });
+  const r = await waitFor(fin => { $('#go').onclick = () => fin('go'); });
+  hideCard();
+  return r;
+}
+function setProgress(f) { $('#s-prog').firstElementChild.style.width = Math.round(100 * Math.max(0, Math.min(1, f))) + '%'; }
 function setBrief(title, hint, meta = '') { $('#s-title').textContent = title; $('#s-hint').textContent = hint; $('#s-meta').textContent = meta; }
 function setSteps(steps, cur) {
   $('#s-steps').innerHTML = steps.map((s, i) =>
@@ -299,7 +343,7 @@ function waitFor(setup) {
     const finish = v => {
       if (done) return;
       done = true;
-      if (token === waitToken) S.onStroke = S.onDone = S.onSkip = S.onTap = S.onCancel = null;
+      if (token === waitToken) S.onStroke = S.onDone = S.onSkip = S.onTap = S.onDemo = S.onCancel = null;
       res(v);
     };
     S.onCancel = () => finish('cancel');
@@ -325,12 +369,12 @@ async function runSession(steps, { kind }) {
     setBrief(step.title, '', `Step ${i + 1} of ${steps.length}`);
     pad.clear(); pad.setGuides([]); pad.enabled = false;
     const ex = step.exercise && EXERCISES[step.exercise];
-    card(`<div class="muted">Step ${i + 1} of ${steps.length}</div><h2>${esc(step.title)}</h2>
-      <p>${esc(step.kind === 'sketch' ? step.prompt.text : (ex ? ex.verb + ' ' : '') + step.why)}</p>
-      ${step.kind === 'sketch' ? `<p class="small">${step.prompt.minutes} minutes, but there is no hard stop.</p>` : step.reps ? `<p class="small">${step.reps} reps</p>` : ''}
-      <button class="primary" id="go">Begin</button>`);
-    const go = await waitFor(fin => { $('#go').onclick = () => fin('go'); });
-    hideCard();
+    setProgress(0);
+    const go = await demoCard({
+      kicker: `Step ${i + 1} of ${steps.length}`, title: step.title, make: demoForStep(step),
+      text: step.kind === 'sketch' ? step.prompt.text : '',
+      note: step.kind === 'sketch' ? `${step.prompt.minutes} minutes. No hard stop.` : `${step.reps} ${ex?.multiStroke ? 'sets' : 'reps'} · ${step.why}`,
+    });
     if (go === 'cancel') { completed = false; break; }
     const r = step.kind === 'sketch' ? await runSketch(step, sid) : await runDrills(step, sid, used, warmed);
     if (r === 'cancel') { completed = false; break; }
@@ -371,7 +415,9 @@ async function runSession(steps, { kind }) {
 }
 
 async function runDrills(step, sid, used, warmed) {
+  let missStreak = 0;
   for (let k = 0; k < step.reps; k++) {
+    setProgress(k / step.reps);
     if (S.cancel) return 'cancel';
     const id = step.exercise || step.exercises[Math.floor(Math.random() * step.exercises.length)];
     const ex = EXERCISES[id];
@@ -384,7 +430,7 @@ async function runDrills(step, sid, used, warmed) {
     pad.clear(); pad.setGuides(spec.guides); pad.enabled = true;
     $('#s-fb').hidden = true;
     setBrief(ex.name, spec.hint, `${k + 1} / ${step.reps} · level ${level.toFixed(1)}`);
-    tools({ undo: ex.multiStroke, clear: ex.multiStroke, done: ex.multiStroke, skip: true });
+    tools({ undo: ex.multiStroke, clear: ex.multiStroke, done: ex.multiStroke, skip: true, demo: !!DEMOS[id] });
     startTimer(spec.maxDur ?? spec.timeLimit);
 
     const res = await waitFor(fin => {
@@ -395,10 +441,16 @@ async function runDrills(step, sid, used, warmed) {
       };
       S.onDone = () => { if (pad.strokes.length) fin('done'); };
       S.onSkip = () => fin('skip');
+      S.onDemo = () => fin('demo');
     });
     stopTimer();
     if (res === 'cancel') return 'cancel';
     if (res === 'skip') continue;
+    if (res === 'demo') { // watch again, then get a fresh rep (not counted)
+      pad.clear(); pad.setGuides([]); pad.enabled = false; tools({ skip: false });
+      if (await demoCard({ title: ex.name, make: DEMOS[id], btn: 'Got it' }) === 'cancel') return 'cancel';
+      k--; continue;
+    }
 
     const result = ex.score(pad.strokes, spec);
     if (step.adaptive) {
@@ -420,7 +472,15 @@ async function runDrills(step, sid, used, warmed) {
     });
     fb.hidden = true;
     if (r2 === 'cancel') return 'cancel';
+    // Two misses in a row: show the movement again before the next rep.
+    missStreak = result.pass ? 0 : missStreak + 1;
+    if (missStreak >= 2 && DEMOS[id] && k < step.reps - 1) {
+      missStreak = 0;
+      pad.clear(); pad.setGuides([]); tools({ skip: false });
+      if (await demoCard({ kicker: 'Watch once more', title: ex.name, make: DEMOS[id], btn: 'Try again' }) === 'cancel') return 'cancel';
+    }
   }
+  setProgress(1);
   return 'ok';
 }
 
@@ -428,9 +488,17 @@ async function runSketch(step, sid) {
   const p = step.prompt;
   pad.clear(); pad.setGuides([]); pad.enabled = true;
   setBrief('Free study', p.text, '');
-  tools({ undo: true, clear: true, done: true, skip: true, doneLabel: 'Finish' });
-  startTimer(p.minutes * 60, true);
-  const r = await waitFor(fin => { S.onDone = () => fin('done'); S.onSkip = () => fin('skip'); });
+  const make = p.demo ? promptDemo(p.demo) : null;
+  let r, timing = false;
+  for (;;) {
+    tools({ undo: true, clear: true, done: true, skip: true, demo: !!make, doneLabel: 'Finish' });
+    pad.enabled = true;
+    if (!timing) { startTimer(p.minutes * 60, true); timing = true; }
+    r = await waitFor(fin => { S.onDone = () => fin('done'); S.onSkip = () => fin('skip'); S.onDemo = () => fin('demo'); });
+    if (r !== 'demo') break;
+    pad.enabled = false; // your drawing stays; the demo plays over it
+    if (await demoCard({ title: 'Free study', make, btn: 'Back to my drawing' }) === 'cancel') { r = 'cancel'; break; }
+  }
   stopTimer();
   if (r === 'cancel') return 'cancel';
   if (r === 'skip' || !pad.strokes.length) return 'ok';
