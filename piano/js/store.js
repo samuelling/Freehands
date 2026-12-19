@@ -76,6 +76,11 @@ export function deletePiece(id) {
   save();
 }
 
+// How much practice a state holds (attempts, sessions, pieces); it only grows on one device.
+export function practiceCount(d) {
+  return ((d && d.attempts) || []).length + ((d && d.sessions) || []).length + ((d && d.pieces) || []).length;
+}
+
 export function exportAll() {
   const pieces = {};
   for (const p of data.pieces) pieces[p.id] = getPieceNotes(p.id);

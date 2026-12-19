@@ -162,6 +162,12 @@ export function lastNextStep(state) {
 
 // Serialization. Staircases become plain objects via toJSON.
 export function serialize(state) { return JSON.stringify(state); }
+// How much practice a state holds: reps, sessions, sketches and projects. It only ever grows on
+// one device, so sync uses it to avoid replacing a fuller backup with an emptier copy.
+export function practiceCount(state) {
+  const reps = Object.values(state.exercises || {}).reduce((n, e) => n + ((e.stair && e.stair.trials) || []).length, 0);
+  return reps + (state.sessions || []).length + (state.sketches || []).length + (state.projects || []).length;
+}
 export function deserialize(text) {
   const s = { ...freshState(), ...JSON.parse(text) };
   s.settings = { ...freshState().settings, ...s.settings };

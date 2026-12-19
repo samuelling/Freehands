@@ -57,6 +57,15 @@ export function queueSync() { if (!dropbox.connected) return; clearTimeout(syncT
 export async function syncNow() {
   if (!dropbox.connected || !online()) return false;
   try {
+    // Never replace a backup that holds more practice than this device (see the drawing app).
+    const remote = await download('/pianono-state.json').catch(() => null);
+    if (remote) {
+      let theirs = 0; try { theirs = store.practiceCount(JSON.parse(remote).data); } catch { /* unreadable: overwrite */ }
+      if (theirs > store.practiceCount(db())) {
+        toast('Dropbox has more piano practice than this device, so nothing was uploaded. Bring it here first: Settings → Restore from Dropbox.');
+        return false;
+      }
+    }
     await upload('/pianono-state.json', store.exportAll());
     await upload('/piano-teacher.json', JSON.stringify(S.teacherExport(db()), null, 1));
     const text = await download('/piano-builds.json').catch(() => null);

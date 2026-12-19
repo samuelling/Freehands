@@ -11,6 +11,7 @@ import { importFile } from './pieces.js';
 import { median, fmt } from './analysis.js';
 import { viewPlacement, viewTeacher, viewPath, runTeacher, teacherOn, queueSync, whyPanel, mountDrop, DROPS } from './teach.js';
 import * as S from './sensei.js';
+import { dropbox, download as dbxDownload } from '../../js/ui/dropbox.js';
 
 const db = store.db;
 const main = document.getElementById('main');
@@ -496,6 +497,15 @@ function viewSettings() {
           document.body.append(a); a.click(); a.remove();
         } }, 'Export'),
         h('button', { class: 'btn', onclick: () => fileIn.click() }, 'Import'), fileIn,
+        dropbox.connected ? h('button', { class: 'btn', onclick: async (e) => {
+          const b = e.currentTarget;
+          if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Tap again: replaces this browser’s piano progress'; return; }
+          try {
+            const t = await dbxDownload('/pianono-state.json');
+            if (!t) { toast('No piano backup in Dropbox yet.'); return; }
+            store.importAll(t); applySettings(); toast('Restored from Dropbox.'); show();
+          } catch (err) { toast(err.message); }
+        } }, 'Restore from Dropbox') : null,
         h('button', { class: 'btn ghost', onclick: () => { if (confirm('Erase all Pianono history, pieces and settings in this browser?')) { store.resetAll(); applySettings(); show(); } } }, 'Erase everything'))));
 }
 

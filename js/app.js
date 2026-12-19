@@ -710,6 +710,16 @@ async function syncNow(force = false) {
   if (!force && !sessEl.hidden) { syncTimer = setTimeout(() => syncNow(), 20000); return false; }
   syncing = true;
   try {
+    // Never replace a backup that holds more practice than this device does: that would be
+    // another device's progress (or an empty browser overwriting a real one).
+    const remote = await download('/freehands-state.json').catch(() => null);
+    if (remote) {
+      let theirs = 0; try { theirs = P.practiceCount(P.deserialize(remote)); } catch { /* unreadable: overwrite */ }
+      if (theirs > P.practiceCount(state)) {
+        syncError = 'Dropbox has more practice than this device. Use “Restore from Dropbox” to bring it here; nothing was uploaded.';
+        await pullBuilds(true); return false;
+      }
+    }
     await upload('/freehands-state.json', P.serialize(state));
     await upload('/teacher.json', JSON.stringify(T.teacherExport(state), null, 1));
     // Subject photos live in this device's database; copy new ones up as JPEGs.
