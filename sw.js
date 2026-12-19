@@ -2,11 +2,11 @@
 // Network first for the app's own files, so updates arrive as soon as you are online;
 // the cached copy is used when the network is not there. Nothing else is cached,
 // and requests to other sites (the Claude API) are never touched.
-const CACHE = 'freehands-v4';
+const CACHE = 'freehands-v5';
 const FILES = [
   './', 'index.html', 'icon.svg', 'manifest.webmanifest', 'css/app.css', 'js/app.js',
   'js/core/critique.js', 'js/core/curriculum.js', 'js/core/demos.js', 'js/core/exercises.js', 'js/core/geometry.js',
-  'js/core/progress.js', 'js/core/scenes.js', 'js/core/staircase.js', 'js/core/studio.js',
+  'js/core/progress.js', 'js/core/scenes.js', 'js/core/staircase.js', 'js/core/studio.js', 'js/core/why.js',
   'js/ui/claude.js', 'js/ui/demo.js', 'js/ui/pad.js',
 ];
 self.addEventListener('install', e => {

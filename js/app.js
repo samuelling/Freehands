@@ -4,6 +4,7 @@ import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
 import { MODELS, liveLessons } from './core/critique.js';
 import { claudeSettings, critique, testKey } from './ui/claude.js';
 import { DEMOS, promptDemo } from './core/demos.js';
+import { WHY, WHY_STAGE, WHY_STEP, WHY_STUDIO } from './core/why.js';
 import { DemoPlayer } from './ui/demo.js';
 import { pathLength } from './core/geometry.js';
 import * as P from './core/progress.js';
@@ -111,6 +112,20 @@ function studioPanel() {
     <button class="primary" id="start-proj" data-proj="${p.id}">Start project</button></div>`;
 }
 
+// "Why are we doing this?" panel.
+const lessonOfEx = id => CURRICULUM.tracks.flatMap(t => t.lessons).find(l => l.exercises?.includes(id));
+function whyFor(step) {
+  if (step.kind === 'warmup' || step.kind === 'review' || step.kind === 'sketch') return WHY_STEP[step.kind];
+  return WHY[step.lesson || lessonOfEx(step.exercise)?.id] || null;
+}
+function whyHTML(w, label = 'Why are we doing this?') {
+  if (!w) return '';
+  if (typeof w === 'string') return `<details class="why"><summary>${esc(label)}</summary><p>${esc(w)}</p></details>`;
+  const row = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '';
+  return `<details class="why"><summary>${esc(label)}</summary><dl>
+    ${row('What it trains', w.trains)}${row('Why it matters', w.why)}${row('How it is scored', w.scored)}${row('Where it shows up', w.later)}</dl></details>`;
+}
+
 function renderCurriculum() {
   const el = $('#view-curriculum');
   const block = kind => CURRICULUM.tracks.filter(t => t.kind === kind).map(t => `
@@ -128,6 +143,7 @@ function renderCurriculum() {
           const prog = l.status === 'live' ? P.masteryProgress(state, l) : 0;
           return `<li><details data-ex="${exId || ''}"><summary><span><i class="tier t${l.tier}" title="${TIERS[l.tier]}"></i>${esc(l.name)}</span><span class="badge b-${s}">${label}</span></summary>
             ${ex ? `<canvas class="demo sm"></canvas><div class="demo-cap sm"></div>` : ''}
+            ${whyHTML(WHY[l.id])}
             ${detail ? `<div class="plan">${detail}</div>` : ''}
             ${ex ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
               <div class="btns"><button data-try="${exId}" ${ex.needsPen && !state.hasPen && !state.settings.unlockAll ? 'disabled' : ''}>Try it</button></div>` : ''}
@@ -144,6 +160,7 @@ function renderCurriculum() {
       <div class="st-body">
         <div class="st-head"><h2>${esc(st.name)}</h2>${st.id === ps.current ? '<span class="badge b-current">you are here</span>' : ''}</div>
         <p class="outcome">${esc(st.outcome)}</p>
+        ${whyHTML(WHY_STAGE[st.id], 'Why this stage?')}
         <div class="lchips">${st.lessonsFull.map(chip).join('')}</div>
         ${st.projects.map(id => {
           const p = projectById(id), h = P.projectHistory(state, id);
@@ -525,12 +542,13 @@ function card(html) {
 }
 function hideCard() { $('#s-card').hidden = true; if (cardPlayer) { cardPlayer.stop(); cardPlayer = null; } }
 // A card that shows the animated demo with its caption, and one button.
-async function demoCard({ kicker = '', title, make, text = '', note = '', btn = 'Begin' }) {
+async function demoCard({ kicker = '', title, make, text = '', note = '', btn = 'Begin', why = null }) {
   if (cardPlayer) { cardPlayer.stop(); cardPlayer = null; }
   const c = card(`${kicker ? `<div class="muted small">${esc(kicker)}</div>` : ''}<h2>${esc(title)}</h2>
     ${make ? `<canvas class="demo"></canvas><div class="demo-cap" id="demo-cap">&nbsp;</div>` : `<p class="prompt">${esc(text)}</p>`}
     ${make && text ? `<p class="small muted">${esc(text)}</p>` : ''}
     ${note ? `<p class="small muted">${esc(note)}</p>` : ''}
+    ${whyHTML(why)}
     <button class="primary" id="go">${esc(btn)}</button>`);
   c.firstElementChild.classList.toggle('wide', !!make);
   if (make) cardPlayer = new DemoPlayer(c.querySelector('canvas.demo'), make, { onCaption: t => { const el = $('#demo-cap'); if (el) el.textContent = t; } });
@@ -586,6 +604,7 @@ async function runSession(steps, { kind }) {
       kicker: `Step ${i + 1} of ${steps.length}`, title: step.title, make: demoForStep(step),
       text: step.kind === 'sketch' ? step.prompt.text : '',
       note: step.kind === 'sketch' ? `${step.prompt.minutes} minutes. No hard stop.` : `${step.reps} ${ex?.multiStroke ? 'sets' : 'reps'} · ${step.why}`,
+      why: whyFor(step),
     });
     if (go === 'cancel') { completed = false; break; }
     const r = step.kind === 'sketch' ? await runSketch(step, sid) : await runDrills(step, sid, used, warmed);
@@ -664,7 +683,7 @@ async function runDrills(step, sid, used, warmed) {
     if (res === 'skip') continue;
     if (res === 'demo') { // watch again, then get a fresh rep (not counted)
       pad.clear(); pad.setGuides([]); pad.enabled = false; tools({ skip: false });
-      if (await demoCard({ title: ex.name, make: DEMOS[id], btn: 'Got it' }) === 'cancel') return 'cancel';
+      if (await demoCard({ title: ex.name, make: DEMOS[id], btn: 'Got it', why: WHY[lessonOfEx(id)?.id] }) === 'cancel') return 'cancel';
       k--; continue;
     }
 
@@ -766,7 +785,7 @@ async function runProject(proj) {
   let r = await demoCard({
     kicker: before.length ? 'Studio project · then and now' : 'Studio project', title: proj.title, make, text: proj.brief,
     note: `${proj.thumbs.n} thumbnails in ${proj.thumbs.minutes} minutes, then ${proj.draw.minutes} minutes on one.` + (lastNext ? ` Last time you said you would try: “${lastNext.next}”` : ''),
-    btn: 'Start thumbnails' });
+    btn: 'Start thumbnails', why: WHY_STUDIO });
   if (r === 'cancel') return closeStudio();
 
   // 1. Envision: small thumbnails, side by side
