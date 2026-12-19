@@ -2,68 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Freehands">
+<meta name="apple-mobile-web-app-title" content="Sensei">
 <meta name="theme-color" content="#f6f1e7">
-<title>Freehands</title>
+<title>Sensei</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/sensei.css">
 </head>
-<body>
-<header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true"></span>Freehands</div>
-  <nav>
-    <button data-view="today" class="on">Today</button>
-    <button data-view="curriculum">Path</button>
-    <button data-view="teacher">Teacher</button>
-    <button data-view="sketchbook">Sketchbook</button>
-    <button data-view="workshop">Workshop</button>
-  </nav>
-  <button class="netpill" id="netpill" hidden></button>
-</header>
-
-<main>
-  <section id="view-today" class="view on"></section>
-  <section id="view-curriculum" class="view"></section>
-  <section id="view-teacher" class="view"></section>
-  <section id="view-sketchbook" class="view"></section>
-  <section id="view-workshop" class="view"></section>
-</main>
-
-<!-- Full-screen drawing session -->
-<div id="session" class="session" hidden>
-  <div class="s-top">
-    <button class="s-exit" id="s-exit" aria-label="End session">✕</button>
-    <ol class="s-steps" id="s-steps"></ol>
-    <div class="s-meta" id="s-meta"></div>
-  </div>
-  <div class="s-brief">
-    <div class="s-title" id="s-title"></div>
-    <div class="s-hint" id="s-hint"></div>
-  </div>
-  <div class="s-prog" id="s-prog"><i></i></div>
-  <div class="s-tools" id="s-tools">
-    <button id="t-undo">Undo</button>
-    <button id="t-clear">Clear</button>
-    <button id="t-demo">▶ Show me</button>
-    <span class="grow"></span>
-    <span class="s-timer" id="s-timer"></span>
-    <button id="t-skip">Skip</button>
-    <button id="t-done" class="primary">Done</button>
-  </div>
-  <div class="s-stage">
-    <canvas id="pad"></canvas>
-    <div class="s-card" id="s-card" hidden></div>
-    <div class="s-fb" id="s-fb" hidden></div>
-  </div>
-</div>
-
+<body class="sensei">
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true"></span>Sensei</div></header>
+<main id="home"></main>
 <div class="toast" id="toast" hidden></div>
-
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/sensei.js"></script>
 </body>
 </html>

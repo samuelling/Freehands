@@ -734,6 +734,7 @@ async function pullBuilds(force = false) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pullBuilds().catch(() => {}); });
 window.addEventListener('online', () => queueSync());
 finishConnect().then(ok => {
+  if (!ok && localStorage.getItem('sensei.dbxJustConnected')) { localStorage.removeItem('sensei.dbxJustConnected'); ok = true; }
   if (ok) { toast('Dropbox connected. Syncing…'); syncNow(true).then(r => { if (!r) toast(`Sync failed: ${esc(syncError)}`); else if (!(Date.now() - (toast.build || 0) < 3000)) toast('Synced to Dropbox.'); }); if (view === 'workshop') show('workshop'); }
   else if (dropbox.connected) pullBuilds(true).catch(() => {});
 }).catch(e => toast(`Dropbox: ${esc(e.message)}`, 9000));
@@ -825,7 +826,14 @@ function waitFor(setup) {
   });
 }
 
+// Minutes practised per day, for the time line on the Sensei home page.
+function addPractice(ms) {
+  const k = today(); state.days = state.days || {};
+  state.days[k] = (state.days[k] || 0) + Math.round(Math.min(ms, 3 * 3600e3) / 1000);
+}
+
 async function runSession(steps, { kind, planId = null }) {
+  const tStart = Date.now();
   S.cancel = false;
   const sid = 's' + Date.now();
   const used = new Set(), warmed = new Set();
@@ -857,6 +865,7 @@ async function runSession(steps, { kind, planId = null }) {
 
   stopTimer();
   for (const id of used) P.recordSessionThreshold(state, id, sid);
+  addPractice(Date.now() - tStart);
   const drewStudy = state.sketches.some(x => x.sid === sid);
   if (kind === 'session') state.sessions.push({ sid, date: new Date().toISOString().slice(0, 10), done: completed, exercises: [...used], ...(planId ? { planId } : {}) });
   const tp = T.teacherOf(state).plan;
@@ -1064,6 +1073,7 @@ function closeStudio() {
   show(view);
 }
 async function runProject(proj) {
+  const tStart = Date.now();
   S.cancel = false;
   sessEl.hidden = false; document.body.style.overflow = 'hidden';
   pad.resize(); pad.clear(); pad.setGuides([]); pad.brush = null; pad.enabled = false;
@@ -1154,6 +1164,7 @@ async function runProject(proj) {
   const entry = { id: proj.id, date: new Date().toISOString().slice(0, 10), thumbs: thumbsImg, final: finalImg, rating, answers, next: $('#next').value.trim(), ...(photo ? { subject: photo.id } : {}) };
   hideCard();
   state.projects.push(entry);
+  addPractice(Date.now() - tStart);
   if (state.projects.length > 60) state.projects.splice(0, state.projects.length - 60);
   save();
 
@@ -1186,4 +1197,4 @@ drainQueue();
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
 document.addEventListener('touchmove', e => { if (!sessEl.hidden && !e.target.closest('.s-card')) e.preventDefault(); }, { passive: false });
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { scope: new URL('../', import.meta.url).pathname }).catch(() => {});

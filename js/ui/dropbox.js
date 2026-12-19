@@ -19,7 +19,8 @@ export const dropbox = {
   get appKey() { return get(K.app) || DEFAULT_APP; }, set appKey(v) { set(K.app, v.trim()); },
   get connected() { return !!tok()?.refresh; },
   get lastSync() { return get(K.last); },
-  redirectUri: () => location.origin + location.pathname,
+  // Dropbox sends you back to the Sensei home page, which finishes the sign-in and returns you here.
+  redirectUri: () => new URL('../../', import.meta.url).href,
 };
 
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -29,7 +30,7 @@ export async function connect() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const st = b64url(crypto.getRandomValues(new Uint8Array(12)));
-  set(K.pkce, JSON.stringify({ verifier, st }));
+  set(K.pkce, JSON.stringify({ verifier, st, back: location.href.split('#')[0].split('?')[0] }));
   const q = new URLSearchParams({ client_id: dropbox.appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256',
     token_access_type: 'offline', redirect_uri: dropbox.redirectUri(), state: st });
   location.href = 'https://www.dropbox.com/oauth2/authorize?' + q;
@@ -48,14 +49,15 @@ export async function finishConnect() {
   const u = new URL(location.href), code = u.searchParams.get('code'), st = u.searchParams.get('state');
   const err = u.searchParams.get('error_description') || u.searchParams.get('error');
   if (!code && !err) return false;
-  history.replaceState(null, '', dropbox.redirectUri() + u.hash);
+  history.replaceState(null, '', location.origin + location.pathname + u.hash);
   if (err) throw new Error(err);
   const p = JSON.parse(get(K.pkce) || '{}');
   set(K.pkce, '');
   if (!p.verifier || p.st !== st) throw new Error('The Dropbox sign-in did not match this device. Try Connect again.');
   const j = await tokenCall({ code, grant_type: 'authorization_code', code_verifier: p.verifier, redirect_uri: dropbox.redirectUri() });
   set(K.tok, JSON.stringify({ refresh: j.refresh_token, access: j.access_token, exp: Date.now() + (j.expires_in || 14400) * 1000 }));
-  return true;
+  set('sensei.dbxJustConnected', '1');
+  return p.back || true;
 }
 
 async function access() {

@@ -1,4 +1,16 @@
-# Freehands
+# Sensei
+
+Drawing and piano lessons that adapt to one learner. Live at **https://linglab.org/sensei/** (served from this repo's GitHub Pages; linglab.org/freehands and linglab.org/pianono lead here too).
+
+- `/` — the Sensei home: a menu of the two apps, what each has next, and time spent this week.
+- `/draw/` — **Drawing** (formerly Freehands), described below.
+- `/piano/` — **Piano** (formerly Pianono, `piano/README.md`). Needs Chrome and a MIDI keyboard.
+
+Both apps keep their data in this browser (same origin, so earlier Freehands and Pianono progress carries over), share the Dropbox sync and the Claude teacher machinery, and each has its own teacher.
+
+---
+
+## Drawing (Freehands)
 
 A learn-to-draw trainer that measures every rep. Web first; built to port to iPad (SwiftUI + PencilKit).
 

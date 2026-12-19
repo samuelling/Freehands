@@ -1,12 +1,19 @@
 {
-  "name": "Freehands",
-  "short_name": "Freehands",
-  "description": "Learn to draw, from first marks to your own work.",
+  "name": "Sensei",
+  "short_name": "Sensei",
+  "description": "Drawing and piano lessons that adapt to you.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#f6f1e7",
   "theme_color": "#f6f1e7",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

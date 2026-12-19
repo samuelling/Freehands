@@ -1,0 +1,22 @@
+/* Sensei home: two apps, one line about time. */
+body.sensei main { max-width: 880px; margin: 0 auto; padding: 28px 22px 60px; }
+.apps { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 22px 0 26px; }
+@media (max-width: 680px) { .apps { grid-template-columns: 1fr; } }
+a.app { display: block; text-decoration: none; color: inherit; background: var(--sheet); border: 1px solid var(--rule); border-radius: 18px; padding: 22px 22px 18px; transition: transform .12s, box-shadow .12s; }
+a.app:hover { transform: translateY(-2px); box-shadow: 0 6px 22px rgba(60, 40, 20, .08); }
+a.app .glyph { height: 110px; display: grid; place-items: center; margin-bottom: 10px; }
+a.app h2 { margin: 0 0 4px; font-size: 30px; }
+a.app .next { font-size: 15px; margin: 8px 0 2px; }
+a.app .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+a.app .note { font-size: 12.5px; color: var(--ink-3); margin-top: 8px; }
+.timeline { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 14px 18px; }
+.timeline .bars { display: flex; gap: 6px; align-items: flex-end; height: 70px; margin: 10px 0 4px; }
+.timeline .day { flex: 1; display: flex; flex-direction: column-reverse; gap: 2px; align-items: stretch; height: 100%; justify-content: flex-start; position: relative; }
+.timeline .day i { display: block; border-radius: 3px; min-height: 0; }
+.timeline .day .d { background: var(--accent); }
+.timeline .day .p { background: #3d5a80; }
+.timeline .labels { display: flex; gap: 6px; font-size: 11px; color: var(--ink-3); }
+.timeline .labels span { flex: 1; text-align: center; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; vertical-align: -1px; }
+a.brand { text-decoration: none; color: inherit; }
+.home-arrow { font-size: 26px; line-height: 1; margin-right: 4px; color: var(--accent); }
