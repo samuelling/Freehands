@@ -101,7 +101,7 @@ select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid
 .empty { padding: 40px; text-align: center; color: var(--ink-3); border: 1px dashed var(--rule); border-radius: var(--r); }
 
 /* Session */
-.session { position: fixed; inset: 0; z-index: 20; background: var(--sheet); display: grid; grid-template-rows: auto auto auto 1fr auto; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.session { position: fixed; inset: 0; z-index: 20; background: var(--sheet); display: grid; grid-template-rows: auto auto auto auto 1fr; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .session[hidden] { display: none; }
 .s-top { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .s-exit { width: 38px; height: 38px; padding: 0; }
@@ -115,9 +115,9 @@ select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid
 .s-brief { padding: 10px 20px 0; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
 .s-title { font-family: var(--serif); font-size: 20px; font-weight: 600; }
 .s-hint { color: var(--ink-2); font-size: 15px; }
-.s-stage { position: relative; margin: 10px 16px; border: 1px solid var(--rule); border-radius: var(--r); background: #fffdf8; overflow: hidden; }
+.s-stage { position: relative; margin: 10px 16px calc(16px + env(safe-area-inset-bottom)); border: 1px solid var(--rule); border-radius: var(--r); background: #fffdf8; overflow: hidden; }
 .s-stage canvas#pad { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
-.s-tools { display: flex; gap: 8px; align-items: center; padding: 6px 16px 14px; }
+.s-tools { display: flex; gap: 8px; align-items: center; padding: 8px 16px 0; }
 .s-tools .grow { flex: 1; }
 .s-timer { font-variant-numeric: tabular-nums; color: var(--ink-2); min-width: 60px; text-align: right; }
 .s-timer.late { color: var(--bad); }
@@ -236,3 +236,9 @@ img.final { display: block; max-width: 100%; max-height: 28vh; margin: 8px auto 
 .toast[hidden] { display: none; }
 .toast button { background: var(--paper); color: var(--ink); border: none; padding: 5px 12px; font-size: 13px; }
 .crit-q { color: var(--ink-2); font-style: italic; }
+
+/* iPad: during a session nothing scrolls, zooms or bounces; only cards scroll */
+html, body { overscroll-behavior: none; }
+.session { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; }
+.session .s-card { touch-action: pan-y; }
+.session button { touch-action: manipulation; }

@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><head><link rel=stylesheet href=/css/app.css><style>body{background:#f6f1e7;margin:8px}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.g div{font:11px system-ui}canvas{width:100%;aspect-ratio:16/10;background:#fffdf8;border:1px solid #ddd;display:block}</style></head><body><div class=g id=g></div>
+<script type=module>
+import {DEMOS} from '/js/core/demos.js'; import {DemoPlayer} from '/js/ui/demo.js';
+const g=document.getElementById('g'); window.ready=false;
+for(const f of [0.15,0.45,0.55,0.95]){ const d=document.createElement('div'); const c=document.createElement('canvas'); d.append(c); const cap=document.createElement('span'); d.append(cap); g.append(d);
+  await new Promise(r=>requestAnimationFrame(r));
+  const p=new DemoPlayer(c,DEMOS.notan,{autoplay:false,onCaption:t=>cap.textContent=t}); const total=p.acts.reduce((s,a)=>s+(a.ms||0),0); p.fit(); p.advance(total*f); p.render(); }
+window.ready=true;
+</script></body></html>

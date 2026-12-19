@@ -844,4 +844,9 @@ async function runProject(proj) {
 show('today');
 renderNet();
 drainQueue();
+// iPad: stop pinch-zoom and page bounce from a resting palm while a session is open,
+// and ask Safari to keep this site's storage (it can clear it otherwise).
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+document.addEventListener('touchmove', e => { if (!sessEl.hidden && !e.target.closest('.s-card')) e.preventDefault(); }, { passive: false });
+navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

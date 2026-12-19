@@ -59,6 +59,7 @@ export class Pad {
       if (!this.enabled) { this.opts.onTapWhileDisabled?.(); return; }
       if (e.pointerType === 'pen' && !this.penSeen) { this.penSeen = true; this.opts.onPen?.(); }
       if (e.pointerType === 'touch' && this.penSeen) return; // palm rejection once a pen is in use
+      if (this.active && e.pointerId !== this._pid) return; // a second contact never interrupts a stroke
       if (e.button > 0) return;
       e.preventDefault();
       try { c.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
