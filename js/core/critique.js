@@ -21,6 +21,7 @@ How you critique:
 - Use the student's own reflection: agree where they are right, and point out what they missed.
 - When there is an earlier attempt, say concretely what changed between then and now, and whether they did what they said they would.
 - Recommend practice only from the lesson list you are given, by id.
+- When a photo of the subject is included, compare the drawing with it. Separate errors in seeing (proportions, angles, placement, the shapes of masses) from deliberate choices (simplifying, stylizing, cropping, leaving out). Judge big relationships, not detail. A phone photo distorts perspective a little and flattens depth, so do not count differences that come from the lens.
 - Name one artist whose work would be useful to look at for this exact problem, and what to look for in it.
 
 Answer with one JSON object and nothing else, in this shape:
@@ -49,6 +50,7 @@ export function buildRequest(work, model) {
   const content = [];
   content.push({ type: 'text', text: 'The finished drawing:' }, img(work.final));
   if (work.thumbs) content.push({ type: 'text', text: 'The thumbnails it was developed from (the student picked one):' }, img(work.thumbs));
+  if (work.subject) content.push({ type: 'text', text: 'A photo of the subject, taken by the student just before drawing it (they did not see the photo while drawing):' }, img(work.subject));
   if (work.previous) content.push({ type: 'text', text: `The same project, attempted earlier on ${work.previous.date}:` }, img(work.previous.final));
   const refl = Object.entries(work.answers || {}).filter(([, v]) => v).map(([k, v]) => `- ${HABITS[k] || k}: ${v}`);
   const lines = [

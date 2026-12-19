@@ -74,7 +74,7 @@ function sessionStats(state) {
 }
 
 function studies(state, n = 8) {
-  return state.sketches.slice(-n).map(s => ({ date: s.date, prompt: s.prompt, rating: s.rating || null, note: s.note || '',
+  return state.sketches.slice(-n).map(s => ({ date: s.date, prompt: s.prompt, rating: s.rating || null, note: s.note || '', from_life_photo: !!s.subject,
     critique: s.critique ? { summary: s.critique.summary, work_on: s.critique.priorities.map(p => p.issue) } : null }));
 }
 function projects(state, resolve, n = 6) {
@@ -89,8 +89,8 @@ function projects(state, resolve, n = 6) {
 // Recent drawings to look at: newest project finals and free studies, at most `n`.
 export function recentImages(state, n = 3) {
   const all = [
-    ...state.projects.filter(p => p.final).map(p => ({ date: p.date, label: 'studio project', img: p.final })),
-    ...state.sketches.filter(s => s.thumb).map(s => ({ date: s.date, label: `free study: ${s.prompt}`, img: s.thumb })),
+    ...state.projects.filter(p => p.final).map(p => ({ date: p.date, label: 'studio project', img: p.final, subjectId: p.subject || null })),
+    ...state.sketches.filter(s => s.thumb).map(s => ({ date: s.date, label: `free study: ${s.prompt}`, img: s.thumb, subjectId: s.subject || null })),
   ].sort((a, b) => a.date < b.date ? 1 : -1);
   return all.slice(0, n);
 }
@@ -126,7 +126,7 @@ What the app does without you: it drills skills and measures them. Each drill ru
 
 What you decide:
 - Which drills the next session contains (from the usable lessons list only, by id), how many reps, and a one-line focus cue for each (something to attend to, e.g. "ghost twice before every stroke", "check the angle against the page edge before you commit"). The cue must not contradict how the drill is scored.
-- One free study: a subject and a focus, a few minutes long, chosen to work on what you see in the record and the drawings. Make it specific and doable on a tablet.
+- One free study: a subject and a focus, a few minutes long, chosen to work on what you see in the record and the drawings. Make it specific and doable on a tablet. Prefer subjects the student can see in front of them (an object, a corner, a plant, their own hand) and set "from_life": true for those: the app then asks them to photograph the subject before drawing, and you will see drawing and photo side by side next time. Use memory or invention only when that is the point.
 - Optionally a studio project: an existing one by id, or a new brief you write when the record calls for something the existing projects do not cover.
 - What goes in your notebook: your diagnosis of the student, goals with horizons, hypotheses you are testing, and things to watch. Update it; do not start over each time. Keep what still holds.
 - Requests for new drills the app cannot yet do, if you keep wanting one. The student will have them built.
@@ -156,7 +156,7 @@ Answer with one JSON object and nothing else:
     "headline": "a few words naming the session's point",
     "message": "to the student, at most three sentences",
     "drills": [{"lesson": "lesson-id", "reps": 8, "focus": "cue", "why": "why this, for this student, now"}],
-    "study": {"subject": "...", "focus": "...", "minutes": 4, "demo": "one of ${PROMPT_DEMO_IDS.join(', ')}, or empty", "why": "..."},
+    "study": {"subject": "...", "focus": "...", "minutes": 4, "from_life": true, "demo": "one of ${PROMPT_DEMO_IDS.join(', ')}, or empty", "why": "..."},
     "project": null,
     "path_note": "one or two sentences: where they are on the path and what the next logical stage is"
   }
@@ -166,7 +166,7 @@ Answer with one JSON object and nothing else:
 const b64 = d => ({ media_type: d.slice(5, d.indexOf(';')), data: d.slice(d.indexOf(',') + 1) });
 const img = d => ({ type: 'image', source: { type: 'base64', ...b64(d) } });
 
-export function buildTeacherRequest(state, { note = '', model, resolveProject }) {
+export function buildTeacherRequest(state, { note = '', model, resolveProject, photos = {} }) {
   const t = teacherOf(state);
   const usable = usableLessons(state);
   const review = t.reviews.at(-1);
@@ -187,7 +187,10 @@ export function buildTeacherRequest(state, { note = '', model, resolveProject })
   };
   const content = [];
   const imgs = recentImages(state, 3);
-  imgs.forEach(x => content.push({ type: 'text', text: `Drawing from ${x.date} (${x.label}):` }, img(x.img)));
+  imgs.forEach(x => {
+    content.push({ type: 'text', text: `Drawing from ${x.date} (${x.label}):` }, img(x.img));
+    if (x.subjectId && photos[x.subjectId]) content.push({ type: 'text', text: 'Photo of the subject it was drawn from (taken just before; hidden while drawing; a phone lens distorts perspective a little):' }, img(photos[x.subjectId]));
+  });
   content.push({ type: 'text', text: [
     `The path and its skills:\n${skillMapText()}`,
     `Your notebook so far:\n${t.notebook ? JSON.stringify(t.notebook, null, 1) : '(empty: this is your first plan for this student)'}`,
@@ -231,7 +234,7 @@ export function parseTeacher(text, state) {
   }
   const s = p.study || {};
   const study = s.subject ? { subject: str(s.subject, 200), focus: str(s.focus, 300), minutes: clamp(s.minutes, 1, 20, 4),
-    demo: PROMPT_DEMO_IDS.includes(s.demo) ? s.demo : '', why: str(s.why, 300) } : null;
+    demo: PROMPT_DEMO_IDS.includes(s.demo) ? s.demo : '', fromLife: s.from_life === true, why: str(s.why, 300) } : null;
   let project = null;
   if (p.project?.use) {
     const pr = PROJECTS.find(x => x.id === p.project.use) || teacherOf(state).projects.find(x => x.id === p.project.use);
@@ -287,7 +290,7 @@ export function planSteps(state) {
       why: d.why, focus: d.focus, lesson: l.id, teacher: true });
   }
   const s = e.plan.study;
-  if (s) steps.push({ kind: 'sketch', title: 'Free study', prompt: { text: `${s.subject}. ${s.focus}`.trim(), minutes: s.minutes, demo: s.demo || null, track: 'teacher' },
+  if (s) steps.push({ kind: 'sketch', title: 'Free study', prompt: { text: `${s.subject}. ${s.focus}`.trim(), minutes: s.minutes, demo: s.demo || null, track: 'teacher', fromLife: !!s.fromLife },
     why: s.why, teacher: true });
   return steps;
 }

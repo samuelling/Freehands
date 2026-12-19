@@ -93,3 +93,7 @@ Plans are checked against what the app can run; anything else is dropped and sho
 Workshop → Dropbox sync connects an app-folder Dropbox app (PKCE, no secret in the page; the refresh token stays in this browser and is never exported). After sessions the app writes `freehands-state.json` (full backup) and `teacher.json` (notebook, accumulated build requests, recent plans, skills, trial drills) to `/Apps/Freehands`, and reads `builds.json`.
 
 A nightly build reads the requests, builds at most two drills as drop-in modules in `js/drills/` (contract in `js/drills/README.md`), checks them with `node tests/drills.test.mjs`, pushes, and records what it built or declined in `builds.json`. The teacher sees that log. New drills are **trials**: scored and assignable, but they count toward passing only after you approve them on the Path.
+
+## Subject photos
+
+Free studies and studio projects can start with **Snap the subject**: a photo of what you are about to draw. It stays hidden while you draw and is shown beside the drawing afterwards. Critiques and the teacher see drawing and photo together, and are told to separate errors in seeing from deliberate choices, and to allow for the phone lens. The teacher can ask for a from-life study, which makes the app prompt for a photo. Photos are kept in the browser's IndexedDB (`js/ui/photos.js`), not in the progress state, and are copied to `/photos/` in the Dropbox app folder on sync. Restoring from Dropbox brings back progress, not photos.

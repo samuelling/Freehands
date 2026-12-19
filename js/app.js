@@ -4,6 +4,7 @@ import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
 import { MODELS, liveLessons } from './core/critique.js';
 import { claudeSettings, critique, testKey, askTeacher, askExaminer } from './ui/claude.js';
 import * as T from './core/teacher.js';
+import { putPhoto, getPhoto, shrink, dataUrlToBlob } from './ui/photos.js';
 import { dropbox, connect as dbxConnect, finishConnect, upload, download, disconnect as dbxDisconnect } from './ui/dropbox.js';
 import { DEMOS, promptDemo } from './core/demos.js';
 import { WHY, WHY_STAGE, WHY_STEP, WHY_STUDIO } from './core/why.js';
@@ -163,7 +164,9 @@ async function runTeacher({ note = '', reviewOnly = false, forceReview = false }
     }
     if (!reviewOnly) {
       setTeacherStatus('Your teacher is reading your record and writing the next plan…');
-      T.adoptPlan(state, await askTeacher(state, { note, resolveProject: projBy }), note); save();
+      const ids = T.recentImages(state, 3).map(x => x.subjectId).filter(Boolean);
+      const photos = Object.fromEntries((await Promise.all(ids.map(async id => [id, await getPhoto(id)]))).filter(([, u]) => u));
+      T.adoptPlan(state, await askTeacher(state, { note, resolveProject: projBy, photos }), note); save();
       useStandard = false;
       toast('Your teacher has written the next plan.' + (view !== 'today' ? ' <button id="toast-go">Open Today</button>' : ''), 7000);
       const g = $('#toast-go'); if (g) g.onclick = () => { $('#toast').hidden = true; show('today'); };
@@ -368,13 +371,14 @@ function renderNet() {
   pill.textContent = off ? (state.settings.online === false ? 'Offline mode' : 'No connection') + (n ? ` · ${n} queued` : '') : `Sending ${n} critique${n > 1 ? 's' : ''}…`;
 }
 $('#netpill').onclick = () => show('workshop');
-function workFor(x) {
+async function workFor(x) {
+  const subject = await getPhoto(x.subject);
   if (x.id && projBy(x.id)) {
     const h = P.projectHistory(state, x.id), i = h.indexOf(x);
-    return projectWork(x, projBy(x.id), i > 0 ? h[i - 1] : null);
+    return { ...projectWork(x, projBy(x.id), i > 0 ? h[i - 1] : null), subject };
   }
   return { kind: 'study', title: 'Free study', brief: x.prompt, stageId: P.pathStatus(state).current, final: x.thumb,
-    answers: x.note ? { reflect: x.note } : {}, rating: x.rating };
+    answers: x.note ? { reflect: x.note } : {}, rating: x.rating, subject };
 }
 let draining = false;
 async function drainQueue() {
@@ -385,7 +389,7 @@ async function drainQueue() {
   let done = 0;
   for (const x of items) {
     if (!isOnline()) break;
-    try { x.critique = await critique(workFor(x)); delete x.critiqueQueued; done++; save(); }
+    try { x.critique = await critique(await workFor(x)); delete x.critiqueQueued; done++; save(); }
     catch (e) { if (!navigator.onLine) break; toast(`A queued critique failed: ${esc(e.message)}`); break; }
   }
   draining = false; renderNet();
@@ -417,7 +421,7 @@ function bindDrills(root, before = () => {}) {
 }
 // Runs a critique and shows progress in `slot` (an element). Returns the critique or null.
 async function askCritique(entry, slot) {
-  const work = workFor(entry);
+  const work = await workFor(entry);
   if (!claudeSettings.ready) {
     slot.innerHTML = `<p class="small">Critique needs your Claude API key. Add it in Workshop → Claude critique.</p>`;
     return null;
@@ -445,12 +449,13 @@ function projectWork(entry, proj, previous) {
 function renderSketchbook() {
   const el = $('#view-sketchbook');
   const sk = [...state.sketches].reverse();
-  const made = PROJECTS.filter(p => P.projectHistory(state, p.id).length);
+  const made = [...new Set(state.projects.map(x => x.id))].map(projBy).filter(Boolean);
   const studio = made.map(p => {
     const h = P.projectHistory(state, p.id), now = h[h.length - 1], then = h.length > 1 ? h[0] : null;
     return `<div class="sproj"><h3>${esc(p.title)}</h3>
       <div class="pair">${then ? `<figure><img src="${then.final}" alt=""><figcaption>Then · ${esc(then.date)}</figcaption></figure>` : ''}
-        <figure><img src="${now.final}" alt=""><figcaption>${then ? 'Now' : 'Made'} · ${esc(now.date)}</figcaption></figure></div>
+        <figure><img src="${now.final}" alt=""><figcaption>${then ? 'Now' : 'Made'} · ${esc(now.date)}</figcaption></figure>
+        ${now.subject ? `<figure><img data-photo="${esc(now.subject)}" alt=""><figcaption>The subject</figcaption></figure>` : ''}</div>
       ${now.next ? `<div class="small"><b>Next time:</b> ${esc(now.next)}</div>` : ''}
       <div class="crit-slot" data-proj="${p.id}">${now.critique ? `<details class="small"><summary>Critique</summary>${critiqueHTML(now.critique)}</details>` : now.critiqueQueued ? '<p class="small crit-q">Critique queued.</p>' : `<button class="small-btn" data-crit-proj="${p.id}">Ask for a critique</button>`}</div>
       <details class="small"><summary>Thumbnails and reflection</summary><img src="${now.thumbs}" alt="" class="thumbs">
@@ -461,13 +466,14 @@ function renderSketchbook() {
     ${made.length ? `<div class="sprojs">${studio}</div>` : `<div class="empty">Your studio projects will collect here, with each one side by side with its earlier version when you make it again.</div>`}
     <div class="section-h"><h2>Free studies</h2></div>
     ${sk.length ? `<div class="sketches">${sk.map(s => `
-      <div class="sk"><img src="${s.thumb}" alt="">
+      <div class="sk"><img src="${s.thumb}" alt="">${s.subject ? `<img class="sk-photo" data-photo="${esc(s.subject)}" alt="The subject">` : ''}
         <div class="meta"><div>${esc(s.prompt)}</div>
         <div><span class="stars">${'★'.repeat(s.rating || 0)}${'☆'.repeat(5 - (s.rating || 0))}</span> · ${esc(s.date)}</div>
         ${s.note ? `<div><em>${esc(s.note)}</em></div>` : ''}
         <div class="crit-slot">${s.critique ? `<details><summary>Critique</summary>${critiqueHTML(s.critique)}</details>` : s.critiqueQueued ? '<p class="small crit-q">Critique queued.</p>' : `<button class="small-btn" data-crit-study="${esc(s.sid)}|${esc(s.date)}">Ask for a critique</button>`}</div></div></div>`).join('')}</div>`
       : `<div class="empty">Nothing yet. Finish a session to add your first study.</div>`}`;
   bindDrills(el);
+  el.querySelectorAll('img[data-photo]').forEach(async im => { const u = await getPhoto(im.dataset.photo); if (u) im.src = u; else im.closest('figure')?.remove() ?? im.remove(); });
   el.querySelectorAll('[data-crit-proj]').forEach(btn => btn.onclick = async () => {
     const proj = projBy(btn.dataset.critProj), h = P.projectHistory(state, proj.id), entry = h[h.length - 1];
     const c = await askCritique(entry, btn.parentElement);
@@ -693,6 +699,13 @@ async function syncNow(force = false) {
   try {
     await upload('/freehands-state.json', P.serialize(state));
     await upload('/teacher.json', JSON.stringify(T.teacherExport(state), null, 1));
+    // Subject photos live in this device's database; copy new ones up as JPEGs.
+    let sent = []; try { sent = JSON.parse(localStorage.getItem('freehands.dbxPhotos') || '[]'); } catch { /* none yet */ }
+    const want = [...state.sketches, ...state.projects].map(x => x.subject).filter(id => id && !sent.includes(id));
+    for (const id of want) {
+      const u = await getPhoto(id);
+      if (u) { await upload(`/photos/${id}.jpg`, dataUrlToBlob(u)); sent.push(id); localStorage.setItem('freehands.dbxPhotos', JSON.stringify(sent)); }
+    }
     await pullBuilds(true);
     syncError = ''; return true;
   } catch (e) { syncError = e.message; console.warn('sync', e); return false; }
@@ -955,10 +968,49 @@ async function runDrills(step, sid, used, warmed) {
   return 'ok';
 }
 
+// "Snap the subject": an optional photo before drawing from life. It stays hidden while you
+// draw; afterwards you can compare, and the critique and the teacher see both.
+// Returns {id, url}, null (skipped) or 'cancel'.
+async function snapCard({ asked = false, kicker = '' } = {}) {
+  card(`${kicker ? `<div class="muted small">${esc(kicker)}</div>` : ''}<h2>Drawing from life?</h2>
+    <p>Take a photo of what you are about to draw. It stays hidden while you draw. Afterwards you can compare, and your critique and teacher see both.</p>
+    ${asked ? '<p class="tfocus">Your teacher asked for a photo of the subject for this one.</p>' : ''}
+    <input type="file" accept="image/*" id="snap-in" hidden>
+    <div id="snap-prev"></div>
+    <div class="btns snap-btns"><button class="primary" id="snap-go">Snap the subject</button><button id="snap-skip">Skip: not from life</button></div>`);
+  let shot = null;
+  const r = await waitFor(fin => {
+    $('#snap-go').onclick = () => shot ? fin('use') : $('#snap-in').click();
+    $('#snap-skip').onclick = () => fin('skip');
+    $('#snap-in').onchange = async e => {
+      const f = e.target.files?.[0]; if (!f) return;
+      try {
+        shot = await shrink(f);
+        $('#snap-prev').innerHTML = `<img class="snap" src="${shot}" alt="The subject"><div class="small"><button class="linkish" id="snap-again">Take it again</button></div>`;
+        $('#snap-again').onclick = () => $('#snap-in').click();
+        $('#snap-go').textContent = 'Use this photo and start';
+      } catch (err) { $('#snap-prev').innerHTML = `<p class="small" style="color:var(--bad)">${esc(err.message)}</p>`; }
+    };
+  });
+  hideCard();
+  if (r === 'cancel') return 'cancel';
+  if (r !== 'use' || !shot) return null;
+  const id = 'ph' + Date.now().toString(36);
+  try { await putPhoto(id, shot); } catch { toast('The photo could not be saved on this device.'); return null; }
+  return { id, url: shot };
+}
+const comparePair = (drawing, photo, label = 'Your drawing') => `<div class="pair"><figure><img src="${drawing}" alt=""><figcaption>${esc(label)}</figcaption></figure><figure><img src="${photo}" alt=""><figcaption>The subject</figcaption></figure></div>`;
+
 async function runSketch(step, sid) {
   const p = step.prompt;
   pad.brush = null;
-  pad.clear(); pad.setGuides([]); pad.enabled = true;
+  pad.clear(); pad.setGuides([]); pad.enabled = false;
+  let photo = null;
+  if (p.fromLife || !/memory|imagine|invent/i.test(p.text)) {
+    photo = await snapCard({ asked: !!p.fromLife, kicker: 'Free study' });
+    if (photo === 'cancel') return 'cancel';
+  }
+  pad.enabled = true;
   setBrief('Free study', p.text, '');
   const make = p.demo ? promptDemo(p.demo) : null;
   let r, timing = false;
@@ -978,10 +1030,11 @@ async function runSketch(step, sid) {
   const thumb = pad.thumbnail();
   tools({ skip: false });
   let rating = 0;
-  card(`<h2>How did that go?</h2><p>Rate it against what you were aiming for, not against other people.</p>
+  card(`<h2>How did that go?</h2>${photo ? comparePair(thumb, photo.url) + '<p class="small muted">Compare the big shapes first: proportions, angles, where things sit.</p>' : ''}<p>Rate it against what you were aiming for, not against other people.</p>
     <div class="rate">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
     <textarea id="note" placeholder="What would you do differently next time? (optional)"></textarea>
     <button class="primary" id="savesk">Save to sketchbook</button>`);
+  if (photo) $('#s-card').firstElementChild.classList.add('wide');
   document.querySelectorAll('.rate button').forEach(b => b.onclick = () => {
     rating = +b.dataset.n;
     document.querySelectorAll('.rate button').forEach(x => x.classList.toggle('on', +x.dataset.n <= rating));
@@ -989,7 +1042,7 @@ async function runSketch(step, sid) {
   const r2 = await waitFor(fin => { $('#savesk').onclick = () => fin('save'); });
   const note = $('#note')?.value?.trim() || '';
   hideCard();
-  state.sketches.push({ sid, date: new Date().toISOString().slice(0, 10), prompt: p.text, track: p.track, rating, note, thumb });
+  state.sketches.push({ sid, date: new Date().toISOString().slice(0, 10), prompt: p.text, track: p.track, rating, note, thumb, ...(photo ? { subject: photo.id } : {}) });
   if (state.sketches.length > 120) state.sketches.splice(0, state.sketches.length - 120);
   save();
   return r2 === 'cancel' ? 'cancel' : 'ok';
@@ -1021,8 +1074,10 @@ async function runProject(proj) {
   let r = await demoCard({
     kicker: before.length ? 'Studio project · then and now' : 'Studio project', title: proj.title, make, text: proj.brief,
     note: `${proj.thumbs.n} thumbnails in ${proj.thumbs.minutes} minutes, then ${proj.draw.minutes} minutes on one.` + (lastNext ? ` Last time you said you would try: “${lastNext.next}”` : ''),
-    btn: 'Start thumbnails', why: WHY_STUDIO });
+    btn: 'Next', why: WHY_STUDIO });
   if (r === 'cancel') return closeStudio();
+  const photo = await snapCard({ kicker: 'Studio project' });
+  if (photo === 'cancel') return closeStudio();
 
   // 1. Envision: small thumbnails, side by side
   const frames = thumbFrames(pad.W, pad.H, proj.thumbs.n);
@@ -1082,7 +1137,7 @@ async function runProject(proj) {
   const qs = proj.habits.filter(h => QUESTIONS[h]);
   let rating = 0;
   card(`<div class="muted small">Reflect</div><h2>${esc(proj.title)}</h2>
-    <img class="final" src="${finalImg}" alt="">
+    ${photo ? comparePair(finalImg, photo.url) : `<img class="final" src="${finalImg}" alt="">`}
     <div class="refl">${qs.map(h => `<label><span>${esc(HABITS[h])}</span>${esc(QUESTIONS[h])}<textarea data-h="${h}"></textarea></label>`).join('')}
       <label><span>Overall</span>Rate it against what you were aiming for, not against anyone else.<div class="rate">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div></label>
       <label><span>Reflect</span>Next time I will…<textarea id="next"></textarea></label></div>
@@ -1096,7 +1151,7 @@ async function runProject(proj) {
   if (r === 'cancel') return closeStudio();
   const answers = {};
   document.querySelectorAll('.refl textarea[data-h]').forEach(t => { answers[t.dataset.h] = t.value.trim(); });
-  const entry = { id: proj.id, date: new Date().toISOString().slice(0, 10), thumbs: thumbsImg, final: finalImg, rating, answers, next: $('#next').value.trim() };
+  const entry = { id: proj.id, date: new Date().toISOString().slice(0, 10), thumbs: thumbsImg, final: finalImg, rating, answers, next: $('#next').value.trim(), ...(photo ? { subject: photo.id } : {}) };
   hideCard();
   state.projects.push(entry);
   if (state.projects.length > 60) state.projects.splice(0, state.projects.length - 60);

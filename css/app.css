@@ -289,3 +289,6 @@ nav { flex-wrap: wrap; }
 .trialnote { font-size: 13px; background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
 .trialnote .btns { margin-top: 8px; display: flex; gap: 8px; }
 .lchip.s-trial { border-style: dashed; }
+img.snap { display: block; max-width: 100%; max-height: 40vh; margin: 8px auto; border-radius: 10px; border: 1px solid var(--rule); }
+.snap-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+.sk .sk-photo { margin-top: 4px; opacity: .9; }

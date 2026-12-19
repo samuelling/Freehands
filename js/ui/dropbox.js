@@ -6,6 +6,7 @@
 //   freehands-state.json  the whole progress state (also a backup)
 //   teacher.json          the teacher's notebook, build requests, recent plans and reviews
 //   builds.json           written by the nightly build: drills built or declined, and why
+//   photos/<id>.jpg       photos of the subjects you drew from life
 
 // Sam's own Dropbox app ("Freehands Ling", app folder). An app key is public; PKCE needs no secret.
 const DEFAULT_APP = '82sz6jbblb3mv9y';
@@ -66,12 +67,12 @@ async function access() {
   return j.access_token;
 }
 
-export async function upload(path, text) {
+export async function upload(path, body) {
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + await access(), 'Content-Type': 'application/octet-stream',
       'Dropbox-API-Arg': JSON.stringify({ path, mode: 'overwrite', mute: true }) },
-    body: new Blob([text], { type: 'application/octet-stream' }),
+    body: body instanceof Blob ? body : new Blob([body], { type: 'application/octet-stream' }),
   });
   if (!r.ok) throw new Error(`Dropbox upload failed (${r.status})`);
   set(K.last, new Date().toISOString());
