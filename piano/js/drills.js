@@ -51,9 +51,9 @@ const driftWord = (r) => (Math.abs(r) < 0.5 ? 'steady' : r > 0 ? 'rushing' : 'dr
 
 export function moveText(mv, unit) {
   if (!mv) return '';
-  if (mv.move > 0) return `Two in a row: up to ${unit(mv.after)}.`;
+  if (mv.move > 0) return `Up to ${unit(mv.after)}.`;
   if (mv.move < 0) return `Down to ${unit(mv.after)}.`;
-  return 'One more clean one to move up.';
+  return mv.pass ? 'Closer to the next step.' : '';
 }
 
 // ============================================================ TECHNIQUE

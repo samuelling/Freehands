@@ -13,6 +13,7 @@ export class Staircase {
     this.trials = o.trials ?? [];     // {t, level, pass, err, session}
     this.reversals = o.reversals ?? []; // levels at which direction flipped
     this.lastDir = o.lastDir ?? 0;
+    this.coarse = o.coarse ?? [4, 2];   // step multipliers before the 1st and 2nd reversal
   }
 
   // A fresh staircase moves in big steps until it finds your range (first reversals),
@@ -20,7 +21,7 @@ export class Staircase {
   // several sessions climbing from level 0.
   get curStep() {
     const n = this.reversals.length;
-    return this.step * (n === 0 ? 4 : n === 1 ? 2 : 1);
+    return this.step * (n === 0 ? this.coarse[0] : n === 1 ? this.coarse[1] : 1);
   }
   get downStep() { return this.curStep * this.target / (1 - this.target); }
 
@@ -70,6 +71,7 @@ export class Staircase {
     return {
       target: this.target, step: this.step, min: this.min, max: this.max,
       level: this.level, trials: this.trials, reversals: this.reversals, lastDir: this.lastDir,
+      ...(this.coarse[0] === 4 && this.coarse[1] === 2 ? {} : { coarse: this.coarse }),
     };
   }
 }

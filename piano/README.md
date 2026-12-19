@@ -5,9 +5,12 @@ Live at **https://linglab.org/pianono/** (Chrome on a Mac; Web MIDI is Chrome-on
 
 ## How it trains
 
-Every drill runs a 2-down/1-up staircase: two clean attempts in a row make it harder,
-one slip makes it easier. That converges on the level passed about 70.7% of the time,
-which is shown as the threshold for each skill.
+Every drill runs the same weighted up-down staircase as the drawing app (Kaernbach 1991,
+`js/core/staircase.js`): each clean attempt makes it a little harder, each slip makes it three
+times as much easier, so it settles where you play cleanly about 75% of the time. That point is
+shown as the threshold for each skill. Tempo drills move on a ladder of 5% steps between the
+drill's slowest and fastest tempo; levelled drills (sight-reading, most new drills) move about a
+third of a level per clean attempt. Early on the steps are bigger, until it finds your range.
 
 - **Today** — a guided session: rhythm warm-up → technique → passage work → sight-reading → wrap-up.
 - **Technique** — major and harmonic-minor scales, major/minor arpeggios, either hand or together,

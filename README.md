@@ -23,7 +23,7 @@ A learn-to-draw trainer that measures every rep. Web first; built to port to iPa
 ## How it works
 
 - **Daily guided session** (about 15 min): warm-up → focus skill → technique → review → free study.
-- **Staircases titrate difficulty.** Each exercise has a weighted up-down staircase (Kaernbach) targeting 80% success: a pass moves you up one step, a miss moves you down four. A fresh staircase starts with big steps that shrink after the first reversals. The level varies the *stimulus* (size, angle, guide fading, speed floor); the pass *criterion* never moves, so a level means the same thing every day.
+- **Staircases titrate difficulty.** Each exercise has a weighted up-down staircase (Kaernbach) targeting 80% success: a pass moves you up one step, a miss moves you down four. A fresh staircase starts with big steps that shrink after the first reversals. The level varies the *stimulus* (size, angle, guide fading, speed floor); the pass *criterion* never moves, so a level means the same thing every day. Piano uses the same engine (`js/core/staircase.js`) at 75%, on a ladder mapped onto each drill's bounds: 5% tempo steps for technique and pieces, whole levels for sight-reading and new drills (see `piano/README.md`).
 - **Speed is constrained**, so the staircase can't be beaten by slow tracing.
 - **Warm start**: each session starts 1.5 levels below your last threshold.
 - **Mastery**: a lesson passes when your session threshold clears its mastery level in 3 sessions. Then the next lesson unlocks.

@@ -1,4 +1,6 @@
 // Persistent state in localStorage (this browser only), with export/import.
+import { Staircase } from '../../js/core/staircase.js';
+
 const KEY = 'pianono.v1';
 const PIECE_PREFIX = 'pianono.piece.';
 
@@ -95,40 +97,80 @@ export function resetAll() {
 }
 
 // ------------------------------------------------------------ staircases
-// 2-down / 1-up: two passes in a row step up, one fail steps down.
-// Converges on the level passed 70.7% of the time.
+// The drawing app's weighted up-down staircase (Kaernbach 1991, js/core/staircase.js), run on a
+// level axis that each exercise maps onto its own bounds:
+//   tempo-like items (notes/s, % of piece tempo): a log ladder, one level = 5% faster, from min to max;
+//   discrete items (sight-reading level, most drop-ins): one level = one step, shown as the floor.
+// Every attempt moves the track: a clean one up by `step`, a miss down by step·p/(1−p), so it
+// settles where you play cleanly a fraction p of the time (TARGET). Early on it moves in bigger
+// steps (COARSE) until it finds your range.
+// The item record keeps its old shape (v, min, max, n, passes, last, rev) so the rest of the app,
+// the teacher and the analysis read it as before; the staircase itself lives in `k`.
+
+export const TARGET = 0.75;          // 3 clean for each miss; the drawing app uses 0.8
+const LOG_Q = 0.05;                  // tempo ladder: 5% per level (same as the −/+ buttons)
+const TEMPO = { step: 0.6, coarse: [2, 1.5] };   // ≈3% up per clean take, ≈9% down per miss once settled
+const STEPS = { step: 0.34, coarse: [3, 1.5] };  // discrete: about three clean takes per level once settled
+
+const ladder = (s) => s.discrete
+  ? { toLevel: (v) => v - s.min, toValue: (L) => Math.min(s.max, s.min + Math.floor(L + 1e-9)), max: s.max - s.min }
+  : { toLevel: (v) => Math.log(Math.max(s.min, v) / s.min) / Math.log(1 + LOG_Q),
+      toValue: (L) => Math.round(Math.min(s.max, s.min * (1 + LOG_Q) ** L) * 10) / 10,
+      max: Math.log(s.max / s.min) / Math.log(1 + LOG_Q) };
+
+function staircaseOf(s) {
+  const L = ladder(s);
+  if (!s.k) {
+    // New item, or one saved by the old 2-down/1-up rule: start the track at its current value and
+    // carry its reversals over, so an existing threshold isn't lost.
+    const base = s.discrete ? STEPS : TEMPO;
+    s.k = new Staircase({ target: TARGET, step: base.step, coarse: base.coarse, min: 0, max: L.max,
+      level: L.toLevel(s.v), reversals: (s.rev || []).map(L.toLevel), lastDir: s.dir || 0 }).toJSON();
+    delete s.streak; delete s.step; delete s.dir;
+  }
+  const k = new Staircase(s.k);
+  // The −/+ buttons and the placement test set v directly; follow them.
+  if (L.toValue(k.level) !== s.v) k.level = Math.max(0, Math.min(L.max, L.toLevel(s.v)));
+  return { k, L };
+}
+
 export function stair(id, init) {
   if (!data.items[id]) data.items[id] = { v: init.v, min: init.min, max: init.max, discrete: !!init.discrete,
-    step: init.step ?? 0.08, streak: 0, dir: 0, rev: [], n: 0, passes: 0, last: 0 };
-  return data.items[id];
+    n: 0, passes: 0, last: 0, rev: [] };
+  const s = data.items[id];
+  if (!s.k) staircaseOf(s);
+  return s;
 }
 
 export function stairUpdate(s, pass) {
+  const { k, L } = staircaseOf(s);
   s.n++;
   s.last = Date.now();
   if (pass) s.passes++;
-  let move = 0;
-  if (pass) { s.streak++; if (s.streak >= 2) { move = 1; s.streak = 0; } } else { s.streak = 0; move = -1; }
   const before = s.v;
-  if (move) {
-    if (s.dir && move !== s.dir) {
-      s.rev.push(s.v);
-      if (s.rev.length > 20) s.rev.shift();
-      if (!s.discrete && s.step > 0.035) s.step = Math.max(0.03, s.step * 0.7);
-    }
-    s.dir = move;
-    if (s.discrete) s.v = Math.min(s.max, Math.max(s.min, s.v + move));
-    else s.v = Math.min(s.max, Math.max(s.min, move > 0 ? s.v * (1 + s.step) : s.v / (1 + s.step)));
-    if (!s.discrete) s.v = Math.round(s.v * 10) / 10;
-  }
+  k.update(pass);
+  s.k = k.toJSON();
+  if (s.k.trials.length > 300) s.k.trials = s.k.trials.slice(-300);
+  s.v = L.toValue(k.level);
+  s.rev = k.reversals.slice(-20).map((x) => (s.discrete ? s.min + x : L.toValue(x)));
   save();
-  return { move, before, after: s.v };
+  return { move: Math.sign(s.v - before), before, after: s.v, pass };
 }
 
-// Threshold: geometric mean of the last (up to) six reversals.
+// Threshold: the staircase's mean level over its last (up to) six reversals, as a value
+// (for tempo items that is the geometric mean of the reversal tempos). Null until two reversals.
 export function threshold(s) {
   if (!s) return null;
-  const r = s.rev.slice(-6);
+  if (!s.k) return legacyThreshold(s);
+  const r = s.k.reversals.slice(-6);
+  if (r.length < 2) return null;
+  const mean = r.reduce((a, b) => a + b, 0) / r.length;
+  if (s.discrete) return s.min + mean;
+  return s.min * (1 + LOG_Q) ** mean;
+}
+
+function legacyThreshold(s) {
+  const r = (s.rev || []).slice(-6);
   if (r.length < 2) return null;
   if (s.discrete) return r.reduce((a, b) => a + b, 0) / r.length;
   return Math.exp(r.reduce((a, b) => a + Math.log(b), 0) / r.length);
