@@ -352,10 +352,11 @@ function renderWorkshop() {
 
     <div class="section-h"><h2>Claude critique</h2></div>
     <div class="settings">
-      <div class="muted small">A teacher's critique of your studio projects and free studies, with drills picked from your lessons. Uses your own Anthropic API key (console.anthropic.com), billed to you per critique. The key is stored only in this browser, is never part of the export, and the drawing image goes to Anthropic with each request.</div>
+      <div class="muted small">A teacher's critique of your studio projects and free studies, with drills picked from your lessons. Uses your own Anthropic API key, billed to you per critique. Simplest: in the Console, open a workspace and create the key there; then no workspace ID is needed. The key is stored only in this browser, is never part of the export, and the drawing image goes to Anthropic with each request.</div>
       <label>Mode <select id="net-mode"><option value="on">Online: critiques are sent when you ask</option><option value="off">Offline: nothing leaves this device; critiques wait in a queue</option></select></label>
       <div class="small muted" id="net-state"></div>
       <label>API key <input type="password" id="ck-key" placeholder="${claudeSettings.ready ? 'saved on this device' : 'sk-ant-…'}" autocomplete="off" spellcheck="false"></label>
+      <label>Workspace ID (only if Claude asks for one) <input type="text" id="ck-ws" placeholder="wrkspc_…" autocomplete="off" spellcheck="false"></label>
       <label>Model <select id="ck-model">${MODELS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
       <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <button id="ck-save">Save key</button><button id="ck-test" ${claudeSettings.ready ? '' : 'disabled'}>Test</button><button id="ck-forget" ${claudeSettings.ready ? '' : 'disabled'}>Forget key</button>
@@ -411,6 +412,8 @@ function renderWorkshop() {
   const nq = queued().length;
   $('#net-state').textContent = `${navigator.onLine ? 'This device is online.' : 'This device has no connection.'} The app itself works either way.${nq ? ` ${nq} critique${nq > 1 ? 's' : ''} queued.` : ''}`;
   $('#net-mode').onchange = e => { state.settings.online = e.target.value === 'on'; save(); renderNet(); drainQueue(); renderWorkshop(); };
+  $('#ck-ws').value = claudeSettings.workspace;
+  $('#ck-ws').onchange = e => { claudeSettings.workspace = e.target.value; $('#ck-status').textContent = e.target.value.trim() ? 'Workspace saved. Tap Test.' : 'Workspace cleared.'; };
   $('#ck-model').value = claudeSettings.model;
   $('#ck-model').onchange = e => { claudeSettings.model = e.target.value; };
   $('#ck-save').onclick = () => {

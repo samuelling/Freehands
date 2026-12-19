@@ -3,13 +3,14 @@
 // part of the progress export, and nothing else in Freehands reads it.
 import { buildRequest, parseCritique, MODELS } from '../core/critique.js';
 
-const KEY = 'freehands.claudeKey', MODEL = 'freehands.claudeModel';
+const KEY = 'freehands.claudeKey', MODEL = 'freehands.claudeModel', WS = 'freehands.claudeWorkspace';
 const get = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
 const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage off */ } };
 
 export const claudeSettings = {
   get key() { return get(KEY); }, set key(v) { set(KEY, v.trim()); },
   get model() { return get(MODEL) || MODELS[0].id; }, set model(v) { set(MODEL, v); },
+  get workspace() { return get(WS); }, set workspace(v) { set(WS, v.trim()); },
   get ready() { return !!get(KEY); },
 };
 
@@ -21,12 +22,16 @@ async function call(body) {
       'x-api-key': claudeSettings.key,
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true',
+      // keys that are not tied to one workspace must name the workspace on every request
+      ...(claudeSettings.workspace ? { 'anthropic-workspace-id': claudeSettings.workspace } : {}),
     },
     body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const msg = j?.error?.message || `HTTP ${r.status}`;
+    let msg = j?.error?.message || `HTTP ${r.status}`;
+    if (/not scoped to a workspace/i.test(msg)) msg = 'This key is not tied to a workspace. Paste your workspace ID (it starts with wrkspc_) below, or make a key inside a workspace instead.';
+    else if (/workspace id/i.test(msg)) msg = 'That workspace ID was not accepted. Check it in Console → Settings → Workspaces.';
     throw new Error(r.status === 401 ? 'The API key was not accepted.' : r.status === 429 ? 'Rate limited by the API. Try again in a minute.' : msg);
   }
   return (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
