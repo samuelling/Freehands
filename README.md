@@ -27,6 +27,8 @@ Freehands trains the hand, but the goal is an artist: someone who observes, desi
 
 **Skills** are drilled and measured with staircases. **Studio projects** are where they become pictures: thumbnails (envision) → pick one → develop it with the thumbnail beside you (make) → a few questions (reflect) → saved to the studio. The questions come from the Studio Habits of Mind (Hetland, Winner, Veenema & Sheridan, *Studio Thinking*): develop craft, engage and persist, envision, express, observe, reflect, stretch and explore, understand art worlds. Projects come back after four to six weeks and are shown side by side with the earlier attempt and what you said you would change.
 
+**Critique.** With your own Anthropic API key (Workshop → Claude critique), any studio project or free study can get a teacher's critique from Claude: what works, the one to three things to work on and what to try, a response to your own reflection, then-and-now when there is an earlier attempt, an artist to look at, and up to two drills from your live lessons as buttons. The model sees the drawing, its thumbnails, the earlier attempt, the brief, the stage's goal and your reflection (`js/core/critique.js`). The key is kept in this browser's storage only, outside the progress export, and requests go straight from the browser to the Anthropic API.
+
 **Notan** (two-value design, after Arthur Wesley Dow) is the bridge from copying to designing: squint at a procedurally generated scene and scrub in the dark masses with a broad brush; scored by overlap with the scene's designed dark mass. Harder means more shapes, values closer to middle grey, more texture, less time.
 
 ## Curriculum
@@ -62,10 +64,12 @@ js/core/      framework-free logic (no DOM): port this
   demos.js       animated demo scripts (acts: hover, stroke, verdict, caption)
   scenes.js      procedural value scenes for notan
   studio.js      studio projects and reflection questions
+  critique.js    critique request and reply format
   curriculum.js  tracks, lessons, prompts (plain data)
   progress.js    learner state, mastery, session plan
 js/ui/pad.js  pointer capture (pressure, tilt, timestamps) + rendering
 js/ui/demo.js demo player
+js/ui/claude.js Claude API call (key on this device only)
 js/app.js     screens and the session runner
 ```
 

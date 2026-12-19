@@ -1,6 +1,8 @@
 import { EXERCISES } from './core/exercises.js';
 import { CURRICULUM, TIERS, PATH } from './core/curriculum.js';
 import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
+import { MODELS, liveLessons } from './core/critique.js';
+import { claudeSettings, critique, testKey } from './ui/claude.js';
 import { DEMOS, promptDemo } from './core/demos.js';
 import { DemoPlayer } from './ui/demo.js';
 import { pathLength } from './core/geometry.js';
@@ -179,6 +181,46 @@ function practise(id, reps) {
 }
 
 // ---------------------------------------------------------------- Sketchbook
+// ---------------------------------------------------------------- Critique
+function critiqueHTML(c) {
+  const lessons = liveLessons();
+  const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+  return `<div class="crit">
+    <p class="c-sum">${esc(c.summary)}</p>
+    ${c.priorities.length ? `<h4>Work on</h4><ol class="c-pri">${c.priorities.map(p => `<li><b>${esc(p.issue)}</b> <span class="muted">${esc(p.why)}</span><div class="c-try">→ ${esc(p.try)}</div></li>`).join('')}</ol>` : ''}
+    ${c.strengths.length ? `<h4>Working</h4><ul>${li(c.strengths)}</ul>` : ''}
+    ${c.then_and_now ? `<h4>Then and now</h4><p>${esc(c.then_and_now)}</p>` : ''}
+    ${c.reflection ? `<h4>On your reflection</h4><p>${esc(c.reflection)}</p>` : ''}
+    ${c.look_at ? `<h4>Look at</h4><p><b>${esc(c.look_at.artist)}</b>: ${esc(c.look_at.what)}</p>` : ''}
+    ${c.next_step ? `<p class="c-next"><b>Next drawing:</b> ${esc(c.next_step)}</p>` : ''}
+    ${c.drills.length ? `<div class="c-drills">${c.drills.map(id => { const l = lessons.find(x => x.id === id); return l ? `<button data-drill="${l.exercise}">Practise: ${esc(l.name)}</button>` : ''; }).join('')}</div>` : ''}
+    <div class="small muted">Critique by Claude. It sees only the image and what you wrote, and can be wrong.</div>
+  </div>`;
+}
+function bindDrills(root, before = () => {}) {
+  root.querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { before(); practise(b.dataset.drill, 8); });
+}
+// Runs a critique and shows progress in `slot` (an element). Returns the critique or null.
+async function askCritique(work, slot) {
+  if (!claudeSettings.ready) {
+    slot.innerHTML = `<p class="small">Critique needs your Claude API key. Add it in Workshop → Claude critique.</p>`;
+    return null;
+  }
+  slot.innerHTML = `<p class="crit-wait">Your teacher is looking at the drawing…</p>`;
+  try {
+    const c = await critique(work);
+    slot.innerHTML = critiqueHTML(c);
+    return c;
+  } catch (e) {
+    slot.innerHTML = `<p class="small" style="color:var(--bad)">Critique failed: ${esc(e.message)}</p>`;
+    return null;
+  }
+}
+function projectWork(entry, proj, previous) {
+  return { kind: 'project', title: proj.title, brief: proj.brief, stageId: proj.stage, habits: proj.habits,
+    final: entry.final, thumbs: entry.thumbs, previous, answers: entry.answers, rating: entry.rating, next: entry.next };
+}
+
 function renderSketchbook() {
   const el = $('#view-sketchbook');
   const sk = [...state.sketches].reverse();
@@ -189,6 +231,7 @@ function renderSketchbook() {
       <div class="pair">${then ? `<figure><img src="${then.final}" alt=""><figcaption>Then · ${esc(then.date)}</figcaption></figure>` : ''}
         <figure><img src="${now.final}" alt=""><figcaption>${then ? 'Now' : 'Made'} · ${esc(now.date)}</figcaption></figure></div>
       ${now.next ? `<div class="small"><b>Next time:</b> ${esc(now.next)}</div>` : ''}
+      <div class="crit-slot" data-proj="${p.id}">${now.critique ? `<details class="small"><summary>Critique</summary>${critiqueHTML(now.critique)}</details>` : `<button class="small-btn" data-crit-proj="${p.id}">Ask for a critique</button>`}</div>
       <details class="small"><summary>Thumbnails and reflection</summary><img src="${now.thumbs}" alt="" class="thumbs">
         ${Object.entries(now.answers || {}).filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(HABITS[k] || k)}:</b> ${esc(v)}</div>`).join('')}</details></div>`;
   }).join('');
@@ -200,8 +243,23 @@ function renderSketchbook() {
       <div class="sk"><img src="${s.thumb}" alt="">
         <div class="meta"><div>${esc(s.prompt)}</div>
         <div><span class="stars">${'★'.repeat(s.rating || 0)}${'☆'.repeat(5 - (s.rating || 0))}</span> · ${esc(s.date)}</div>
-        ${s.note ? `<div><em>${esc(s.note)}</em></div>` : ''}</div></div>`).join('')}</div>`
+        ${s.note ? `<div><em>${esc(s.note)}</em></div>` : ''}
+        <div class="crit-slot">${s.critique ? `<details><summary>Critique</summary>${critiqueHTML(s.critique)}</details>` : `<button class="small-btn" data-crit-study="${esc(s.sid)}|${esc(s.date)}">Ask for a critique</button>`}</div></div></div>`).join('')}</div>`
       : `<div class="empty">Nothing yet. Finish a session to add your first study.</div>`}`;
+  bindDrills(el);
+  el.querySelectorAll('[data-crit-proj]').forEach(btn => btn.onclick = async () => {
+    const proj = projectById(btn.dataset.critProj), h = P.projectHistory(state, proj.id), entry = h[h.length - 1];
+    const c = await askCritique(projectWork(entry, proj, h.length > 1 ? h[h.length - 2] : null), btn.parentElement);
+    if (c) { entry.critique = c; save(); bindDrills(el); }
+  });
+  el.querySelectorAll('[data-crit-study]').forEach(btn => btn.onclick = async () => {
+    const [sid, date] = btn.dataset.critStudy.split('|');
+    const sk = state.sketches.find(x => x.sid === sid && x.date === date);
+    if (!sk) return;
+    const c = await askCritique({ kind: 'study', title: 'Free study', brief: sk.prompt, stageId: P.pathStatus(state).current, final: sk.thumb,
+      answers: sk.note ? { reflect: sk.note } : {}, rating: sk.rating }, btn.parentElement);
+    if (c) { sk.critique = c; save(); bindDrills(el); }
+  });
 }
 
 // ---------------------------------------------------------------- Workshop
@@ -236,6 +294,17 @@ function renderWorkshop() {
       <label>Apple Pencil detected <span class="muted">${state.hasPen ? 'yes' : 'not yet'}</span></label>
     </div>
 
+    <div class="section-h"><h2>Claude critique</h2></div>
+    <div class="settings">
+      <div class="muted small">A teacher's critique of your studio projects and free studies, with drills picked from your lessons. Uses your own Anthropic API key (console.anthropic.com), billed to you per critique. The key is stored only in this browser, is never part of the export, and the drawing image goes to Anthropic with each request.</div>
+      <label>API key <input type="password" id="ck-key" placeholder="${claudeSettings.ready ? 'saved on this device' : 'sk-ant-…'}" autocomplete="off" spellcheck="false"></label>
+      <label>Model <select id="ck-model">${MODELS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
+      <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button id="ck-save">Save key</button><button id="ck-test" ${claudeSettings.ready ? '' : 'disabled'}>Test</button><button id="ck-forget" ${claudeSettings.ready ? '' : 'disabled'}>Forget key</button>
+        <span class="small muted" id="ck-status">${claudeSettings.ready ? 'Key saved.' : 'No key yet.'}</span>
+      </div>
+    </div>
+
     <div class="section-h"><h2>Data</h2></div>
     <div class="settings">
       <div class="muted small">Everything is stored in this browser. Export to back up or move to the iPad app later.</div>
@@ -266,6 +335,18 @@ function renderWorkshop() {
     save();
   };
   $('#set-auto').onchange = e => { state.settings.autoAdvance = e.target.checked; save(); };
+  $('#ck-model').value = claudeSettings.model;
+  $('#ck-model').onchange = e => { claudeSettings.model = e.target.value; };
+  $('#ck-save').onclick = () => {
+    const v = $('#ck-key').value.trim();
+    if (!v) { $('#ck-status').textContent = 'Paste a key first.'; return; }
+    claudeSettings.key = v; $('#ck-key').value = ''; renderWorkshop();
+  };
+  $('#ck-forget').onclick = () => { claudeSettings.key = ''; renderWorkshop(); };
+  $('#ck-test').onclick = async () => {
+    $('#ck-status').textContent = 'Testing…';
+    try { await testKey(); $('#ck-status').textContent = 'Works.'; } catch (e) { $('#ck-status').textContent = e.message; }
+  };
   $('#d-export').onclick = () => {
     const blob = new Blob([P.serialize(state)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -691,10 +772,18 @@ async function runProject(proj) {
     <div class="pair">${prev ? `<figure><img src="${prev.final}" alt=""><figcaption>Then · ${esc(prev.date)}</figcaption></figure>` : ''}
       <figure><img src="${finalImg}" alt=""><figcaption>${prev ? 'Now' : 'Today'} · ${esc(entry.date)}</figcaption></figure></div>
     ${prev && prev.next ? `<p class="small">Last time you said you would: “${esc(prev.next)}”. Did you?</p>` : `<p class="small muted">It comes back in ${proj.repeatDays / 7} weeks, so you can see the two side by side.</p>`}
+    <div id="crit-here">${claudeSettings.ready ? '<button id="crit-go">Ask for a critique</button>' : '<p class="small muted">Add your Claude API key in Workshop to get a teacher’s critique of each project.</p>'}</div>
     <button class="primary" id="close">Close</button>`);
   $('#s-card').firstElementChild.classList.add('wide');
+  let drill = null;
+  const go = $('#crit-go');
+  if (go) go.onclick = async () => {
+    const c = await askCritique(projectWork(entry, proj, prev ? before[before.length - 1] : null), $('#crit-here'));
+    if (c) { entry.critique = c; save(); $('#crit-here').querySelectorAll('[data-drill]').forEach(b => b.onclick = () => { drill = b.dataset.drill; S.onCancel?.(); }); }
+  };
   await waitFor(fin => { $('#close').onclick = () => fin('close'); S.onCancel = () => fin('close'); });
   closeStudio();
+  if (drill) practise(drill, 8);
 }
 
 show('today');
