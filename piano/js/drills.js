@@ -6,7 +6,8 @@ import { timedRun, waitRun, abortRun } from './runner.js';
 import { measure, passes, diagnose, fmt, median, mean, sd } from './analysis.js';
 import * as T from './theory.js';
 import { generate, LEVELS, MAX_LEVEL } from './sight.js';
-import { renderExercise } from './notation.js';
+import { renderExercise, renderNotes } from './notation.js';
+import { NOTE_LEVELS, NOTE_MAX, makeRound, levelNotes, scoreRound, nameOf, vfKeyOf } from './reading.js';
 import { Roll } from './roll.js';
 import { barOf, barRange } from './pieces.js';
 import { onInput } from './input.js';
@@ -650,4 +651,129 @@ export class PieceDrill {
     return { piece: this.meta.title, bars: this.range.map((x) => x + 1), attempts: this.results.length, passes: this.results.filter((r) => r.pass).length, pct: this.mode === 'drill' ? this.stair.v : this.meta.lastPct };
   }
   destroy() { abortRun(); if (this.off) this.off(); if (this.liveOff) this.liveOff(); }
+}
+
+// ============================================================ NOTE READING
+// One note on the staff; play that key. Rounds of 10 move a level staircase.
+export function notesStair() { return store.stair('notes', { v: 1, min: 1, max: NOTE_MAX, discrete: true }); }
+
+export class ReadDrill {
+  constructor(el, { rounds = 3, onDone, controls = false, focus = '' }) {
+    Object.assign(this, { el, rounds, onDone, controls, focus });
+    this.done = 0; this.results = []; this.showLearn = false;
+    this.render();
+  }
+  get level() { return this.forceLevel || Math.round(notesStair().v); }
+  render() {
+    const { el } = this, lv = this.level, L = NOTE_LEVELS[lv], s = notesStair(), thr = store.threshold(s);
+    el.innerHTML = '';
+    this.go = startButton('Start', () => this.start());
+    const learnBtn = h('button', { class: 'btn', onclick: () => { this.showLearn = !this.showLearn; this.render(); } }, this.showLearn ? 'Hide' : 'Show me');
+    el.append(
+      h('div', { class: 'drill-head' },
+        h('h3', {}, `Note reading, level ${lv}: ${L.name}`),
+        h('div', { class: 'sub' }, `A note appears; play that key, in that octave. 10 notes a round, up to ${L.secs} s each. `, thr ? h('b', {}, `Threshold level ${thr.toFixed(1)}.`) : ''),
+        this.focus ? h('div', { class: 'focusline' }, 'Focus: ' + this.focus) : null),
+      h('div', { class: 'row' }, this.go, learnBtn,
+        this.controls ? h('select', { onchange: (e) => { this.forceLevel = +e.target.value || null; this.showLearn = false; this.render(); } },
+          h('option', { value: 0 }, `Level: auto (${Math.round(s.v)})`),
+          NOTE_LEVELS.slice(1).map((l, i) => h('option', { value: i + 1, selected: this.forceLevel === i + 1 }, `${i + 1}. ${l.name}`))) : null,
+        h('span', { class: 'muted' }, this.rounds ? `Round ${Math.min(this.done + 1, this.rounds)} of ${this.rounds}` : '')));
+    this.learnEl = h('div', { class: 'learn card' });
+    if (this.showLearn) el.append(this.learnEl);
+    this.staff = h('div', { class: 'score read-staff' });
+    this.prompt = h('div', { class: 'read-prompt muted' }, 'Press Start, or the space bar.');
+    this.kb = new Keyboard();
+    const all = levelNotes(lv).map(x => x.midi);
+    this.kb.fitTo(all, 2);
+    el.append(h('div', { class: 'stage' }, this.staff, this.prompt, this.kb.canvas), this.result = h('div', { class: 'result' }, this.lastResult || ''));
+    this.kb.draw();
+    if (this.off) this.off();
+    this.off = trackKeyboard(this.kb, () => '#9cc3ee');
+    if (this.showLearn) this.drawLearn();
+    setPrimary(() => this.start());
+  }
+  drawLearn() {
+    const lv = this.level, L = NOTE_LEVELS[lv], notes = levelNotes(lv);
+    this.learnEl.append(h('p', {}, L.learn));
+    for (const clef of ['treble', 'bass']) {
+      let ns = notes.filter(n => n.clef === clef);
+      if (!ns.length) continue;
+      if (ns.length > 12) ns = ns.filter((n, i) => i % 2 === 0 || n.L === 'C');
+      const box = h('div', { class: 'score' });
+      this.learnEl.append(box);
+      requestAnimationFrame(() => renderNotes(box, ns.map(n => ({ clef, key: vfKeyOf(n), label: nameOf(n) }))));
+    }
+    const marks = new Map(notes.map(n => [n.midi, { label: n.L, color: n.clef === 'bass' ? COLORS.L : COLORS.R }]));
+    this.kb.setMarks(marks);
+    this.learnEl.append(h('p', { class: 'muted small' }, 'Keys marked below: blue for treble notes, the other colour for bass. Middle C is the C just left of the two black keys nearest the middle of the keyboard.'));
+  }
+  showNote(n, color, label) {
+    const grand = !!(NOTE_LEVELS[this.level].treble && NOTE_LEVELS[this.level].bass);
+    renderNotes(this.staff, [{ clef: n.clef, key: vfKeyOf(n), acc: n.acc, color, label }], { grand, width: 300 });
+  }
+  start() {
+    if (this.running) return;
+    this.running = true; this.go.disabled = true;
+    this.lastResult = null; this.result.innerHTML = '';
+    this.kb.setMarks(new Map());
+    const lv = this.level, notes = makeRound(lv), answers = [], limit = NOTE_LEVELS[lv].secs * 1000, t0 = performance.now();
+    this.round = { lv, notes, answers };
+    let i = -1, shownAt = 0, busy = false, timer = null, dead = false;
+    const next = () => {
+      if (dead) return;
+      i++;
+      if (i >= notes.length) return finish();
+      busy = false;
+      this.showNote(notes[i]);
+      this.prompt.textContent = `${i + 1} / ${notes.length}`;
+      shownAt = performance.now();
+      window.__pianonoRead = { midi: notes[i].midi, i };
+      clearTimeout(timer);
+      timer = setTimeout(() => answer(null, performance.now()), limit * 2);
+    };
+    const answer = (midi, t) => {
+      if (busy || i < 0 || i >= notes.length) return;
+      busy = true; clearTimeout(timer);
+      const n = notes[i], ms = t - shownAt, ok = midi === n.midi && ms <= limit;
+      answers[i] = { midi, ms };
+      this.showNote(n, ok ? COLORS.ok : midi === n.midi ? COLORS.warn : COLORS.bad, nameOf(n));
+      if (!ok) this.kb.setMarks(new Map([[n.midi, { label: n.L, color: COLORS.ok }]]));
+      this.prompt.textContent = ok ? `${nameOf(n)} ✓` : midi == null ? `Time's up: it was ${nameOf(n)}.` : midi === n.midi ? `${nameOf(n)}, right key, a little slow.` : `It was ${nameOf(n)}.`;
+      timer = setTimeout(() => { this.kb.setMarks(new Map()); next(); }, ok ? 350 : 1400);
+    };
+    const offIn = onInput(ev => { if (ev.type === 'on') answer(ev.note, ev.t ?? performance.now()); });
+    const finish = () => {
+      offIn(); clearTimeout(timer); dead = true; window.__pianonoRead = null;
+      this.running = false; this.stopRound = null;
+      const sc = scoreRound(lv, notes, answers);
+      const before = notesStair().v, mv = this.forceLevel ? null : store.stairUpdate(notesStair(), sc.pass);
+      store.addPractice((performance.now() - t0) / 1000);
+      store.logAttempt({ m: 'notes', level: lv, pass: sc.pass, right: sc.right, n: sc.n, octave: sc.octave, late: sc.late, med: Math.round(sc.medMs) || null });
+      this.done++; this.results.push({ pass: sc.pass, right: sc.right, level: lv, med: sc.medMs });
+      const misses = notes.map((x, k) => [x, answers[k]]).filter(([x, a]) => !a || a.midi !== x.midi);
+      this.lastResult = h('div', {},
+        h('div', { class: 'verdict ' + (sc.pass ? 'pass' : 'fail') }, sc.pass ? '✓ Clean round' : '✗ Not yet', h('span', {}, ` at level ${lv}. ${mv ? moveText(mv, v => `level ${Math.floor(v)}`) : ''}`)),
+        h('div', { class: 'stats' }, stat('right', `${sc.right}/${sc.n}`, sc.late ? `${sc.late} right but slow` : null),
+          stat('per note', isNaN(sc.medMs) ? '–' : `${fmt(sc.medMs / 1000, 1)} s`, 'median, right answers')),
+        sc.diag ? h('p', { class: 'diag' }, sc.diag) : null,
+        misses.length ? h('p', { class: 'muted small' }, 'Missed: ' + misses.map(([x, a]) => `${nameOf(x)}${a?.midi != null ? ` (you played ${T.midiName(a.midi)})` : ''}`).join(', ')) : null,
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => this.next() }, this.rounds && this.done >= this.rounds ? 'Finish' : 'Next round')));
+      this.render();
+      setPrimary(() => this.next());
+    };
+    this.stopRound = () => { dead = true; offIn(); clearTimeout(timer); this.running = false; window.__pianonoRead = null; };
+    next();
+  }
+  next() {
+    this.lastResult = null;
+    if (this.rounds && this.done >= this.rounds) { if (this.onDone) this.onDone(this.summary()); return; }
+    this.render();
+    this.start();
+  }
+  summary() {
+    const rs = this.results;
+    return { kind: 'notes', rounds: rs.length, passes: rs.filter(r => r.pass).length, level: Math.floor(notesStair().v), threshold: store.threshold(notesStair()), med: median(rs.map(r => r.med).filter(x => !isNaN(x))) };
+  }
+  destroy() { if (this.stopRound) this.stopRound(); if (this.off) this.off(); }
 }

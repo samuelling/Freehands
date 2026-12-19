@@ -31,6 +31,21 @@ async ({jitter, wrong, skip, lag, rush}) => {
 }
 """
 
+READ = """
+async ({wrongAt}) => {
+  for (let k = 0; k < 10; k++) {
+    const t1 = performance.now();
+    while (!window.__pianonoRead || window.__pianonoRead.i !== k) { await new Promise(r => setTimeout(r, 20)); if (performance.now() - t1 > 4000) return 'stuck at ' + k; }
+    await new Promise(r => setTimeout(r, 250));
+    const m = window.__pianonoRead.midi + (k === wrongAt ? 1 : 0);
+    window.__pianonoInject({type: 'on', note: m});
+    setTimeout(() => window.__pianonoInject({type: 'off', note: m}), 80);
+  }
+  await new Promise(r => setTimeout(r, 1700));
+  return 'read 10';
+}
+"""
+
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--autoplay-policy=no-user-gesture-required'])
     pg = b.new_page(viewport={'width': 1200, 'height': 900})
@@ -63,15 +78,29 @@ with sync_playwright() as pw:
             pg.screenshot(path=f'{OUT}/03_tech_clean.png', full_page=True)
     pg.screenshot(path=f'{OUT}/04_tech_uneven.png', full_page=True)
 
-    # Jump to sight-reading step
+    # Note-reading step (a fresh student starts here; sight-reading joins at note level 3)
     pg.click('.step:nth-child(4) .step-head')
     pg.wait_for_timeout(700)
-    pg.screenshot(path=f'{OUT}/05_sight.png', full_page=True)
+    pg.keyboard.press('Space')
+    print('notes', pg.evaluate(READ, {'wrongAt': 3}))
+    print('  ', pg.inner_text('.result .verdict'))
+    pg.screenshot(path=f'{OUT}/05_notes.png', full_page=True)
+
+    # Sight-reading, from the workshop
+    pg.goto(URL + '#workshop/sight'); pg.wait_for_timeout(600)
     pg.keyboard.press('Space')
     print('sight', pg.evaluate(PLAY, dict(jitter=20, wrong=0, skip=3, lag=0, rush=0)))
     pg.wait_for_timeout(500)
     print('  ', pg.inner_text('.result .verdict'))
     pg.screenshot(path=f'{OUT}/06_sight_result.png', full_page=True)
+
+    # Note reading: every level renders, in the workshop
+    pg.goto(URL + '#workshop/notes'); pg.wait_for_timeout(500)
+    for lv in range(1, 12):
+        pg.select_option('.card select', str(lv)); pg.wait_for_timeout(150)
+        pg.keyboard.press('Space'); pg.wait_for_timeout(250)
+        if not pg.evaluate("document.querySelectorAll('.read-staff svg').length"): print('note level', lv, 'did not render')
+        print('note level', lv, pg.evaluate(READ, {'wrongAt': -1}))
 
     # Workshop sight levels: render every level to catch engraving errors
     pg.goto(URL + '#workshop/sight'); pg.wait_for_timeout(500)

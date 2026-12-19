@@ -9,6 +9,7 @@
 import * as T from './theory.js';
 import { RHYTHMS } from './drills.js';
 import { LEVELS, MAX_LEVEL } from './sight.js';
+import { NOTE_LEVELS, NOTE_MAX } from './reading.js';
 import { PIANO_PATH } from './curriculum.js';
 import { DROPS } from './drops/index.js';
 import { threshold, today as localToday } from './store.js';
@@ -54,6 +55,12 @@ function sightRow(db) {
   return { level: s ? r1(s.v) : null, threshold: s ? r1(threshold(s)) : null, recent: at.map(a => `L${a.level} ${a.pass ? '✓' : '✗'}`).join(' '),
     level_names: Object.fromEntries(LEVELS.slice(1).map((l, i) => [i + 1, l.name])) };
 }
+function notesRow(db) {
+  const s = db.items?.notes, at = (db.attempts || []).filter(a => a.m === 'notes').slice(-10);
+  return { level: s ? r1(s.v) : null, threshold: s ? r1(threshold(s)) : null,
+    recent: at.map(a => `L${a.level} ${a.right}/${a.n}${a.octave ? ` (${a.octave} wrong octave)` : ''}${a.med ? ` ${r1(a.med / 1000)}s` : ''}`).join(' · '),
+    level_names: Object.fromEntries(NOTE_LEVELS.slice(1).map((l, i) => [i + 1, l.name])) };
+}
 function pieceRows(db) {
   return (db.pieces || []).map(p => {
     const sc = Object.entries(p.barScore || {}).map(([b, s]) => [+b, s]);
@@ -80,6 +87,7 @@ export function pathText(stages) {
 const menuText = db => [
   `Rhythm patterns (kind "rhythm", by id): ${RHYTHMS.map(r => `${r.id} = ${r.name}`).join('; ')}.`,
   `Technique (kind "tech", id "tech:<type>:<key>:<hands>"): types ${Object.entries(T.TECH_TYPES).map(([k, v]) => `${k} (${v.label}; keys ${v.keys.join(' ')})`).join('; ')}; hands R, L or B (together).`,
+  `Note reading (kind "notes"): one note on the staff, play that key; levels 1–${NOTE_MAX} from treble landmarks to both clefs, ledger lines, accidentals and speed; rounds of 10 notes, you set how many rounds (1–6). The foundation under sight-reading: sight-reading level 1 assumes note-reading level 3.`,
   `Sight-reading (kind "sight"): levels 1–${MAX_LEVEL}, the staircase sets the level; you set how many exercises.`,
   `Pieces (kind "piece", by id, bars 1-based inclusive, mode "drill" for a short passage at rising tempo or "run" for a play-through): ${(db.pieces || []).map(p => `${p.id} "${p.title}" (${p.bars} bars)`).join('; ') || 'none imported yet (ask the student to add one if the plan needs it)'}.`,
   DROPS.length ? `New drills (kind "drop", by exercise id): ${DROPS.filter(d => dropStatus(db, d) !== 'retired').map(d => `${d.exercise.id} = ${d.exercise.name} (${dropStatus(db, d)})`).join('; ')}.` : '',
@@ -88,10 +96,10 @@ const menuText = db => [
 // ---------------------------------------------------------------- teacher
 const TEACHER = `You are the personal piano teacher of one adult student, working through the Piano app in a suite called Sensei. You are not a course: you decide, session by session, what this student does next, and you may reshape the route itself when the evidence says it should be different, the way a good private teacher would.
 
-What the app does without you: it measures every attempt from a MIDI keyboard. Each drill has a staircase (tempo in notes per second for technique, % of full tempo for pieces, a level for sight-reading and new drills) that moves attempt by attempt; thresholds are where the student succeeds about 75% of the time. You cannot change levels, tempos, tolerances or scoring, and you cannot pass anything. New drills built from your requests arrive as trials; the student approves them before they count.
+What the app does without you: it measures every attempt from a MIDI keyboard. Each drill has a staircase (tempo in notes per second for technique, % of full tempo for pieces, a level for note reading, sight-reading and new drills) that moves attempt by attempt; thresholds are where the student succeeds about 75% of the time. You cannot change levels, tempos, tolerances or scoring, and you cannot pass anything. New drills built from your requests arrive as trials; the student approves them before they count.
 
 What you decide:
-- The next session: 2 to 5 steps from the menu you are given (rhythm, tech, sight, piece, drop), each with a number of attempts, a one-line focus cue (what to attend to, e.g. "let the thumb pass under early, before you need it", "keep the left hand as quiet as the right") and a reason for this student now. A session takes about 15 to 25 minutes.
+- The next session: 2 to 5 steps from the menu you are given (rhythm, tech, notes, sight, piece, drop), each with a number of attempts, a one-line focus cue (what to attend to, e.g. "let the thumb pass under early, before you need it", "keep the left hand as quiet as the right") and a reason for this student now. A session takes about 15 to 25 minutes.
 - Your notebook: diagnosis with evidence, goals with horizons, hypotheses you are testing, what to watch. Update it; keep what still holds.
 - The route: "path" may rewrite the stages (order, grouping, names, outcomes, what to skip for now) when the evidence shows the current route does not fit this student. Leave it null when the route still fits. Say why when you change it. The global goals still apply: the examiner checks the route against them.
 - Build requests: drills the app cannot run yet but this student needs (for example melody over accompaniment scored by velocity balance, dynamics shaping, pedalling, chord voicings, improvising over changes, ear training). Describe them concretely enough to build, including how a MIDI performance would be scored. A developer builds them overnight.
@@ -110,6 +118,7 @@ Answer with one JSON object and nothing else:
   "plan": {"headline": "...", "message": "...", "steps": [
     {"kind": "rhythm", "pattern": "e", "attempts": 2, "focus": "...", "why": "..."},
     {"kind": "tech", "id": "tech:major:G:R", "attempts": 8, "focus": "...", "why": "..."},
+    {"kind": "notes", "rounds": 3, "focus": "...", "why": "..."},
     {"kind": "sight", "count": 4, "focus": "...", "why": "..."},
     {"kind": "piece", "piece": "<id>", "bars": [5, 6], "mode": "drill", "attempts": 5, "focus": "...", "why": "..."},
     {"kind": "drop", "exercise": "<id>", "attempts": 6, "focus": "...", "why": "..."}
@@ -122,7 +131,7 @@ export function buildTeacherRequest(db, { note = '', model }) {
   const t = teacherOf(db), review = t.reviews.at(-1), r = route(db);
   const data = {
     today: today(), student_note: note || null, placement: db.placement || null, sessions: sessionStats(db),
-    technique: techRows(db), rhythm: rhythmRows(db), sight_reading: sightRow(db), pieces: pieceRows(db), new_drills: dropRows(db),
+    technique: techRows(db), rhythm: rhythmRows(db), note_reading: notesRow(db), sight_reading: sightRow(db), pieces: pieceRows(db), new_drills: dropRows(db),
     last_plan: t.plans.at(-1) ? { date: t.plans.at(-1).date, headline: t.plans.at(-1).plan.headline, follow_through: followThrough(db) } : null,
     build_log: (t.builds || []).slice(-6),
     examiner_directives: review ? { date: review.date, verdict: review.review.on_track, directives: review.review.directives } : null,
@@ -165,7 +174,8 @@ export function parseTeacher(text, db) {
       const [, type, key, hands] = String(s.id || '').split(':');
       if (T.TECH_TYPES[type]?.keys.includes(key) && ['R', 'L', 'B'].includes(hands)) steps.push({ kind: 'tech', id: T.techId(type, key, hands), attempts: clamp(s.attempts, 3, 14, 8), ...base });
       else dropped.push(`technique "${s.id}"`);
-    } else if (s.kind === 'sight') steps.push({ kind: 'sight', count: clamp(s.count, 2, 8, 4), ...base });
+    } else if (s.kind === 'notes') steps.push({ kind: 'notes', rounds: clamp(s.rounds, 1, 6, 3), ...base });
+    else if (s.kind === 'sight') steps.push({ kind: 'sight', count: clamp(s.count, 2, 8, 4), ...base });
     else if (s.kind === 'piece') {
       const p = (db.pieces || []).find(x => x.id === s.piece);
       if (!p) { dropped.push(`piece "${s.piece}" (not imported)`); continue; }
@@ -214,7 +224,7 @@ Answer with one JSON object and nothing else:
 export function buildReviewRequest(db, { model }) {
   const t = teacherOf(db), r = route(db);
   const data = { today: today(), sessions: sessionStats(db), placement: db.placement ? { date: db.placement.date, said: db.placement.answers } : null,
-    technique: techRows(db).map(({ recent, ...x }) => x), rhythm: rhythmRows(db), sight_reading: { level: sightRow(db).level, threshold: sightRow(db).threshold },
+    technique: techRows(db).map(({ recent, ...x }) => x), rhythm: rhythmRows(db), note_reading: { level: notesRow(db).level, threshold: notesRow(db).threshold }, sight_reading: { level: sightRow(db).level, threshold: sightRow(db).threshold },
     pieces: pieceRows(db), new_drills: dropRows(db),
     route_plans: t.plans.slice(-20).map(e => ({ date: e.date, headline: e.plan.headline, steps: e.plan.steps.map(s => s.kind + ':' + (s.id || s.pattern || s.piece || s.exercise || '')), rerouted: e.rerouted, sessions_run: (db.sessions || []).filter(s => s.planId === e.id).length })),
     previous_review: t.reviews.at(-1) ? { date: t.reviews.at(-1).date, on_track: t.reviews.at(-1).review.on_track, directives: t.reviews.at(-1).review.directives } : null };
@@ -245,5 +255,5 @@ export function teacherExport(db) {
   const t = teacherOf(db);
   return { updated: new Date().toISOString(), app: 'Sensei piano', requests: t.requests.map(({ key, ...r }) => r), notebook: t.notebook,
     placement: db.placement || null, route: route(db).original ? 'original' : t.path, recent_plans: t.plans.slice(-5).map(e => ({ date: e.date, headline: e.plan.headline, steps: e.plan.steps.map(s => s.kind) })),
-    latest_review: t.reviews.at(-1) || null, technique: techRows(db).map(({ recent, ...x }) => x), sight_reading_level: sightRow(db).level, new_drills: dropRows(db) };
+    latest_review: t.reviews.at(-1) || null, technique: techRows(db).map(({ recent, ...x }) => x), note_reading_level: notesRow(db).level, sight_reading_level: sightRow(db).level, new_drills: dropRows(db) };
 }

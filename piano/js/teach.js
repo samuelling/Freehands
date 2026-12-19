@@ -2,7 +2,7 @@
 import { h, toast } from './ui.js';
 import * as store from './store.js';
 import * as S from './sensei.js';
-import { TechniqueDrill, SightDrill, RhythmDrill, techStair, sightStair, RHYTHMS } from './drills.js';
+import { TechniqueDrill, SightDrill, RhythmDrill, ReadDrill, techStair, sightStair, notesStair, RHYTHMS } from './drills.js';
 import { GenericDrill } from './generic.js';
 import { DROPS } from './drops/index.js';
 import { PIANO_PATH, WHY_PIANO } from './curriculum.js';
@@ -83,6 +83,7 @@ if (dropbox.connected) setTimeout(syncNow, 1500);
 
 // ---------------------------------------------------------------- placement
 const READ_START = { no: 1, slow: 3, yes: 6 };
+const NOTES_START = { no: 1, slow: 4, yes: 7 };
 const PLACEMENT = [
   { key: 'pulse', title: 'Pulse: eighth notes', kind: 'rhythm', pattern: 'e', attempts: 2, why: 'A steady pulse first: any key, in time with the click.' },
   { key: 'sync', title: 'Syncopation', kind: 'rhythm', pattern: 'sync', attempts: 2, why: 'Off-beat placement, without notes to think about.' },
@@ -90,6 +91,7 @@ const PLACEMENT = [
   { key: 'cL', title: 'C major scale, left hand', kind: 'tech', id: 'tech:major:C:L', attempts: 8, why: 'The same for the left hand, which is usually behind.' },
   { key: 'cB', title: 'C major scale, hands together', kind: 'tech', id: 'tech:major:C:B', attempts: 6, why: 'Two hands at once: where coordination shows.' },
   { key: 'p32', title: 'Three against two', kind: 'rhythm', pattern: 'p32', attempts: 2, why: 'Hands independence. Skip it if it is beyond you today; that is information too.' },
+  { key: 'notes', title: 'Note reading', kind: 'notes', rounds: 3, why: 'One note at a time: see it, play that key. It finds where your reading starts, from a few landmark notes up. "Show me" teaches each level first.' },
   { key: 'read', title: 'Sight-reading', kind: 'sight', count: 6, why: 'Short pieces you have never seen; the level moves with you.' },
 ];
 export function viewPlacement(main, { setCurrent, done }) {
@@ -125,7 +127,13 @@ export function viewPlacement(main, { setCurrent, done }) {
     const s = techStair(st.id);
     if (!s.n) s.step = 0.3; // big steps first, so a few attempts find the level
     setCurrent(new TechniqueDrill(el, { id: st.id, attempts: st.attempts, onDone: next }));
+  } else if (st.kind === 'notes') {
+    const s = notesStair();
+    if (!s.n) s.v = NOTES_START[p.answers.reads] || 1;
+    setCurrent(new ReadDrill(el, { rounds: st.rounds, onDone: next }));
   } else {
+    // sight-reading level 1 assumes the treble C position reads; until then it only frustrates
+    if (notesStair().n && notesStair().v < 3) return next({ notYet: true });
     const s = sightStair();
     if (!s.n) s.v = READ_START[p.answers.reads] || 1;
     setCurrent(new SightDrill(el, { count: st.count, onDone: next }));
@@ -140,7 +148,8 @@ function placementResults(wrap, p, done) {
     ['C major, left hand', line('cL', x => x.threshold ? `${x.threshold.toFixed(1)} notes/s` : `${x.passes}/${x.attempts} clean`)],
     ['Hands together', line('cB', x => x.threshold ? `${x.threshold.toFixed(1)} notes/s` : `${x.passes}/${x.attempts} clean`)],
     ['Three against two', line('p32', x => `scatter ±${Math.round(x.sd)} ms`)],
-    ['Sight-reading', line('read', x => `level ${x.level}`)],
+    ['Note reading', line('notes', x => `level ${x.level}${x.med ? `, ${(x.med / 1000).toFixed(1)} s a note` : ''}`)],
+    ['Sight-reading', line('read', x => x.notYet ? 'not yet: note reading comes first' : `level ${x.level}`)],
   ];
   p.done = true; store.save(true);
   wrap.append(html('div', 'card', `<h3>Where you are</h3><table class="pl-tab">${rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>
@@ -158,7 +167,7 @@ export function viewTeacher(main, { rerender }) {
   const t = S.teacherOf(db()), nb = t.notebook, rv = t.reviews.at(-1), pl = t.plan?.plan;
   const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
   const stepLine = s => s.kind === 'tech' ? T.techLabel(s.id) + ` · ${s.attempts} attempts` : s.kind === 'rhythm' ? (RHYTHMS.find(r => r.id === s.pattern)?.name || s.pattern) + ` · ${s.attempts}` :
-    s.kind === 'sight' ? `Sight-reading · ${s.count} pieces` : s.kind === 'piece' ? `${db().pieces.find(p => p.id === s.piece)?.title || 'Piece'}, bars ${s.bars[0] + 1}–${s.bars[1] + 1} (${s.mode})` :
+    s.kind === 'sight' ? `Sight-reading · ${s.count} pieces` : s.kind === 'notes' ? `Note reading · ${s.rounds} rounds` : s.kind === 'piece' ? `${db().pieces.find(p => p.id === s.piece)?.title || 'Piece'}, bars ${s.bars[0] + 1}–${s.bars[1] + 1} (${s.mode})` :
     `${DROPS.find(d => d.exercise.id === s.exercise)?.exercise.name || s.exercise} · ${s.attempts}`;
   const sec = html('section', 'teacher', `<h2>Teacher</h2>
     <p class="muted">Between sessions your piano teacher reads your levels, timing measures, pieces and what you write; keeps a notebook; plans the next session; and can reshape your route. An independent examiner checks the route against the global goals every few weeks without seeing the notebook. Only measurement moves a level.</p>`);

@@ -5,7 +5,8 @@ import * as audio from './audio.js';
 import { initMidi, midiState, onMidiState, selectDevice, onInput } from './input.js';
 import { isRunning, abortRun } from './runner.js';
 import * as T from './theory.js';
-import { TechniqueDrill, SightDrill, RhythmDrill, PieceDrill, RHYTHMS, primary, setPrimary, techStair, sightStair, weakestWindow } from './drills.js';
+import { TechniqueDrill, SightDrill, RhythmDrill, PieceDrill, ReadDrill, RHYTHMS, primary, setPrimary, techStair, sightStair, notesStair, weakestWindow } from './drills.js';
+import { NOTE_LEVELS, NOTE_MAX } from './reading.js';
 import { LEVELS } from './sight.js';
 import { importFile } from './pieces.js';
 import { median, fmt } from './analysis.js';
@@ -142,13 +143,17 @@ const STEPS = [
   { key: 'rhythm', title: 'Rhythm warm-up', mins: 2 },
   { key: 'tech', title: 'Technique', mins: 6 },
   { key: 'piece', title: 'Passage work', mins: 6 },
+  { key: 'notes', title: 'Note reading', mins: 4 },
   { key: 'sight', title: 'Sight-reading', mins: 5 },
   { key: 'wrap', title: 'Wrap-up', mins: 1 },
 ];
+// Note reading stays in the day until the whole staff reads; sight-reading joins once
+// the treble C position reads (note level 3), since level 1 sight-reading assumes it.
+const standardSteps = () => STEPS.filter(x => (x.key !== 'notes' || notesStair().v < NOTE_MAX - 1) && (x.key !== 'sight' || notesStair().v >= 3));
 
 // The teacher's steps, when there is a fresh plan; else the standard five.
-const TITLES = { rhythm: 'Rhythm', tech: 'Technique', piece: 'Passage work', sight: 'Sight-reading', drop: 'New drill', wrap: 'Wrap-up' };
-const MINS = { rhythm: 2, tech: 6, piece: 6, sight: 5, drop: 4, wrap: 1 };
+const TITLES = { rhythm: 'Rhythm', tech: 'Technique', piece: 'Passage work', notes: 'Note reading', sight: 'Sight-reading', drop: 'New drill', wrap: 'Wrap-up' };
+const MINS = { rhythm: 2, tech: 6, piece: 6, notes: 4, sight: 5, drop: 4, wrap: 1 };
 function teacherSteps(tp) {
   return [...tp.plan.steps.map((st, i) => ({ ...st, key: 's' + i, title: TITLES[st.kind], mins: MINS[st.kind] })), { key: 'wrap', kind: 'wrap', title: 'Wrap-up', mins: 1 }];
 }
@@ -160,7 +165,9 @@ function todayPlan() {
       : { date: store.today(), step: 0, plan: { rhythm: pickRhythm(), tech: pickTechnique(), piece: pickPassage() }, results: {}, started: Date.now(), saved: false };
     store.save();
   }
-  if (!d.today.steps) d.today.steps = STEPS.map(x => ({ ...x, kind: x.key }));
+  // a standard day planned before note reading existed, and not started: plan it again
+  if (d.today.steps && !d.today.planId && !d.today.steps.some(x => x.kind === 'notes') && !Object.keys(d.today.results || {}).length && notesStair().v < NOTE_MAX - 1) d.today.steps = null;
+  if (!d.today.steps) d.today.steps = standardSteps().map(x => ({ ...x, kind: x.key }));
   return d.today;
 }
 
@@ -179,6 +186,7 @@ function stepSummary(key, res, plan, st = {}) {
     const m = db().pieces.find((p) => p.id === plan.piece.id);
     return m ? `${m.title}, ${plan.piece.mode === 'run' ? 'play-through' : `bars ${plan.piece.bars[0] + 1}–${plan.piece.bars[1] + 1}`}` : '';
   }
+  if (key === 'notes') { const L = Math.floor(notesStair().v); return res ? `${res.passes}/${res.rounds} clean rounds; now level ${res.level}` : `Level ${L}: ${NOTE_LEVELS[L].name}`; }
   if (key === 'sight') return res ? `${res.passes}/${res.count} read cleanly; now level ${res.level}` : `Level ${sightStair().v}: ${LEVELS[sightStair().v].name}`;
   return '';
 }
@@ -207,7 +215,7 @@ function viewToday() {
   }
   if (first) {
     wrap.append(h('div', { class: 'card intro' },
-      h('p', {}, h('b', {}, 'How this works. '), 'Each step measures one skill from your MIDI keyboard and adjusts itself: play cleanly twice and it gets harder, slip once and it eases off. Over a few sessions that settles on your threshold for each skill — the speed or difficulty you get right about 70% of the time — and that number is what you watch go up.'),
+      h('p', {}, h('b', {}, 'How this works. '), 'Each step measures one skill from your MIDI keyboard and adjusts itself: clean attempts nudge it harder, a slip eases it off. Over a few sessions that settles on your threshold for each skill — the speed or difficulty you get right about 75% of the time — and that number is what you watch go up.'),
       h('p', {}, 'Start each attempt with ', h('kbd', {}, 'space'), ' or a tap of the sustain pedal, so your hands can stay on the keys. ', h('kbd', {}, 'esc'), ' stops.'),
       midiState.status !== 'ok' && midiState.status !== 'starting' ? h('p', { class: 'warnline' }, midiState.status) : null));
   }
@@ -282,6 +290,10 @@ function mountStep(st, body, t, next) {
       }
       finish(res);
     } });
+  } else if (key === 'notes') {
+    const el = h('div');
+    body.append(el, nextRow(next));
+    current = new ReadDrill(el, { rounds: planned ? st.rounds : (notesStair().v < 3 ? 4 : 2), focus: planned ? st.focus : '', onDone: (res) => { finish(res); next(); } });
   } else if (key === 'sight') {
     const el = h('div');
     body.append(el, nextRow(next));
@@ -317,6 +329,7 @@ function compareToLast(t) {
   const a = prev.results.rhythm?.sd, b = t.results.rhythm?.sd;
   const lines = [];
   if (a && b) lines.push(`Rhythm scatter ${fmt(a)} → ${fmt(b)} ms`);
+  if (prev.results.notes && t.results.notes) lines.push(`Note reading level ${prev.results.notes.level} → ${t.results.notes.level}`);
   if (prev.results.sight && t.results.sight) lines.push(`Sight-reading level ${prev.results.sight.level} → ${t.results.sight.level}`);
   return lines.length ? h('p', {}, `Since ${prev.date}: ${lines.join(' · ')}.`) : h('p', { class: 'muted' }, `Last session: ${prev.date}.`);
 }
@@ -348,11 +361,12 @@ function importBox(onAdded) {
 
 // ------------------------------------------------------------- workshop
 function viewWorkshop(tab) {
-  const tabs = [['technique', 'Technique'], ['pieces', 'Pieces'], ['sight', 'Sight-reading'], ['rhythm', 'Rhythm'], ...DROPS.map(d => ['drop:' + d.exercise.id, d.exercise.name])];
+  const tabs = [['technique', 'Technique'], ['pieces', 'Pieces'], ['notes', 'Note reading'], ['sight', 'Sight-reading'], ['rhythm', 'Rhythm'], ...DROPS.map(d => ['drop:' + d.exercise.id, d.exercise.name])];
   main.append(h('div', { class: 'tabs' }, tabs.map(([k, l]) => h('a', { href: `#workshop/${k}`, class: k === tab ? 'on' : '' }, l))));
   const el = h('div', { class: 'card' });
   main.append(el);
   if (tab === 'technique') current = new TechniqueDrill(el, { id: db().ws?.tech || pickTechnique(), attempts: 0, picker: true });
+  else if (tab === 'notes') current = new ReadDrill(el, { rounds: 0, controls: true });
   else if (tab === 'sight') current = new SightDrill(el, { count: 0, controls: true });
   else if (tab === 'rhythm') current = new RhythmDrill(el, { pattern: 'p32', attempts: 0, picker: true });
   else if (tab.startsWith('drop:')) current = mountDrop(el, tab.slice(5));
@@ -414,6 +428,7 @@ function viewProgress() {
   main.append(h('div', { class: 'stats wide' },
     h('div', { class: 'stat' }, h('div', { class: 'v' }, `${Math.round(total)} min`), h('div', { class: 'l' }, `measured practice over ${days} day${days === 1 ? '' : 's'}`)),
     h('div', { class: 'stat' }, h('div', { class: 'v' }, String(A.length)), h('div', { class: 'l' }, 'attempts logged')),
+    h('div', { class: 'stat' }, h('div', { class: 'v' }, `Level ${Math.floor(notesStair().v)}`), h('div', { class: 'l' }, 'note reading')),
     h('div', { class: 'stat' }, h('div', { class: 'v' }, `Level ${sightStair().v}`), h('div', { class: 'l' }, 'sight-reading'))));
 
   // Technique threshold map

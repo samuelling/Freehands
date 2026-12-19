@@ -12,7 +12,7 @@ shown as the threshold for each skill. Tempo drills move on a ladder of 5% steps
 drill's slowest and fastest tempo; levelled drills (sight-reading, most new drills) move about a
 third of a level per clean attempt. Early on the steps are bigger, until it finds your range.
 
-- **Today** — a guided session: rhythm warm-up → technique → passage work → sight-reading → wrap-up.
+- **Today** — a guided session: rhythm warm-up → technique → passage work → note reading → sight-reading → wrap-up. Note reading stays in the day until level 10; sight-reading joins once note reading reaches level 3 (its level 1 assumes the treble C position reads).
 - **Technique** — major and harmonic-minor scales, major/minor arpeggios, either hand or together,
   with standard fingerings where they are standard. Tempo is the staircase variable (notes/s).
   Each attempt reports note accuracy, timing scatter after removing steady lead/lag and drift,
@@ -20,6 +20,7 @@ third of a level per clean attempt. Early on the steps are bigger, until it find
   evidence clears a t > 3.2 bar — late thumb crossings and accented thumb notes.
 - **Pieces** — import MIDI, MusicXML or .mxl. Play-throughs score every bar; the weakest
   two-bar window becomes a tempo-staircase drill. Wait mode follows you without a click.
+- **Note reading** (`js/reading.js`) — one note on the staff, play that key in that octave. 11 levels: treble landmarks (middle C, G, treble C) → treble C position → treble octave → bass landmarks → bass F to C → bass octave → both clefs → the whole staff → ledger lines → sharps and flats → fluent (2.5 s a note). Rounds of 10; 9 right within the level's time is a clean round, and one round is one step of the level staircase. "Show me" draws the level's notes, named, with the keys marked. A wrong key shows the right one. Response times are logged for the teacher.
 - **Sight-reading** — 12 generated levels (VexFlow engraving), staircased on level.
 - **Rhythm** — subdivisions, syncopation and 3:2 / 4:3 polyrhythms between the hands.
 - **Workshop** — every drill with all its controls. **Progress** — threshold map and trends.

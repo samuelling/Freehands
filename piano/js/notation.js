@@ -88,3 +88,50 @@ export function renderExercise(el, ex, colors = new Map()) {
   };
   return { xAt, height: H, staves, gap };
 }
+
+// Single notes on a staff for note reading: notes [{clef, key: 'c/4', acc: -1|0|1, label?, color?}].
+// grand draws treble and bass together (one note at a time sits on its own clef).
+export function renderNotes(el, notes, { grand = false, width } = {}) {
+  const VF = window.Vex.Flow;
+  el.innerHTML = '';
+  const clefs = grand ? ['treble', 'bass'] : [notes[0]?.clef || 'treble'];
+  const W = width || Math.max(260, Math.min(el.clientWidth || 600, 120 + notes.length * 70));
+  const gap = 110, top = 46, H = top + clefs.length * gap + 50;
+  const renderer = new VF.Renderer(el, VF.Renderer.Backends.SVG);
+  renderer.resize(W, H);
+  const ctx = renderer.getContext();
+  const sv = {};
+  clefs.forEach((c, i) => {
+    sv[c] = new VF.Stave(clefs.length === 2 ? 26 : 6, top + i * gap, W - (clefs.length === 2 ? 32 : 12));
+    sv[c].addClef(c).setContext(ctx).draw();
+  });
+  if (clefs.length === 2) {
+    const C = VF.StaveConnector;
+    new C(sv.treble, sv.bass).setType(C.type.BRACE).setContext(ctx).draw();
+    new C(sv.treble, sv.bass).setType(C.type.SINGLE_LEFT).setContext(ctx).draw();
+    new C(sv.treble, sv.bass).setType(C.type.SINGLE_RIGHT).setContext(ctx).draw();
+  }
+  // one voice per clef; the other clef gets an invisible rest in that slot
+  const voices = clefs.map(c => {
+    const one = notes.length === 1; // a lone note sits in the middle of the staff
+    const tick = (one ? [null, notes[0], null] : notes).map(n => {
+      if (!n) return new VF.GhostNote({ duration: 'w' });
+      if (n.clef !== c) return new VF.GhostNote({ duration: 'w' });
+      const sn = new VF.StaveNote({ clef: c, keys: [n.key], duration: 'w' });
+      if (n.acc) sn.addModifier(new VF.Accidental(n.acc > 0 ? '#' : 'b'), 0);
+      if (n.label) sn.addModifier(new VF.Annotation(n.label).setVerticalJustification(VF.Annotation.VerticalJustify.BOTTOM), 0);
+      if (n.color) sn.setStyle({ fillStyle: n.color, strokeStyle: n.color });
+      return sn;
+    });
+    const v = new VF.Voice({ num_beats: 4 * tick.length, beat_value: 4 }).setMode(VF.Voice.Mode.SOFT);
+    v.addTickables(tick);
+    return { v, c };
+  });
+  const startX = Math.max(...clefs.map(c => sv[c].getNoteStartX()));
+  clefs.forEach(c => sv[c].setNoteStartX(startX));
+  const fmt = new VF.Formatter();
+  fmt.joinVoices(voices.map(x => x.v));
+  fmt.format(voices.map(x => x.v), sv[clefs[0]].getNoteEndX() - startX - 20);
+  voices.forEach(x => x.v.draw(ctx, sv[x.c]));
+  return { height: H };
+}

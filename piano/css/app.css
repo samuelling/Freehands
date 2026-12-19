@@ -160,3 +160,8 @@ details.why { margin: 8px 0; border-left: 2px solid var(--accent); padding: 2px 
 details.why summary { cursor: pointer; font-size: 13px; color: var(--accent); }
 details.why dt { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: 6px; }
 details.why dd { margin: 0 0 4px; font-size: 13.5px; }
+
+/* note reading */
+.read-staff { display: flex; justify-content: center; min-height: 150px; }
+.read-prompt { text-align: center; font-size: 1.1rem; margin: 4px 0 10px; min-height: 1.4em; }
+.learn .score { overflow-x: auto; }
