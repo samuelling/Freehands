@@ -108,7 +108,7 @@ Plans are checked against what the app can run; anything else is dropped and sho
 
 ## Dropbox sync and the nightly build
 
-Workshop → Dropbox sync connects an app-folder Dropbox app (PKCE, no secret in the page; the refresh token stays in this browser and is never exported). After sessions the app writes `freehands-state.json` (full backup) and `teacher.json` (notebook, accumulated build requests, recent plans, skills, trial drills) to its Dropbox app folder (`/Apps/Freehands Ling`), and reads `builds.json`.
+Workshop → Dropbox sync connects an app-folder Dropbox app (PKCE, no secret in the page; the refresh token stays in this browser and is never exported). After sessions the app writes `freehands-state.json` (full backup) and `teacher.json` (notebook, accumulated build requests, recent plans, skills, trial drills) to its Dropbox app folder (`/Apps/Freehands Ling`; in Sam's team Dropbox that is `/Sam Ling/Apps/Freehands Ling`), and reads `builds.json`.
 
 A nightly build reads the requests, builds at most two drills as drop-in modules in `js/drills/` (contract in `js/drills/README.md`), checks them with `node tests/drills.test.mjs`, pushes, and records what it built or declined in `builds.json`. The teacher sees that log. New drills are **trials**: scored and assignable, but they count toward passing only after you approve them on the Path.
 

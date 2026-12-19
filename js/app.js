@@ -557,7 +557,7 @@ function renderWorkshop() {
 
     <div class="section-h"><h2>Dropbox sync</h2></div>
     <div class="settings">
-      <div class="muted small">Keeps a copy of your progress, drawings and your teacher’s notes in your Dropbox, in its own app folder (/Apps/Freehands). A nightly build reads your teacher’s requests from there and adds new drills, as trials. It syncs after sessions while the app is open.</div>
+      <div class="muted small">Keeps a copy of your progress, drawings and your teacher’s notes in your Dropbox, in its own app folder (Apps › Freehands Ling). A nightly build reads your teacher’s requests from there and adds new drills, as trials. It syncs after sessions while the app is open.</div>
       ${dropbox.connected ? `<div class="small">Connected. ${dropbox.lastSync ? 'Last sync ' + esc(new Date(dropbox.lastSync).toLocaleString()) + '.' : 'Not synced yet.'}</div>
         <div class="btns" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button id="dx-sync">Sync now</button><button id="dx-restore">Restore from Dropbox</button><button id="dx-off">Disconnect</button>
