@@ -158,5 +158,6 @@ export function deserialize(text) {
   const s = { ...freshState(), ...JSON.parse(text) };
   s.settings = { ...freshState().settings, ...s.settings };
   s.projects = s.projects || [];
+  if (s.teacher) s.teacher = { plan: null, plans: [], notebook: null, reviews: [], projects: [], pending: null, lastError: '', ...s.teacher };
   return s;
 }

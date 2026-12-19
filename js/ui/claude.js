@@ -2,6 +2,7 @@
 // The key lives in this device's localStorage under its own name, so it is never
 // part of the progress export, and nothing else in Freehands reads it.
 import { buildRequest, parseCritique, MODELS } from '../core/critique.js';
+import { buildTeacherRequest, parseTeacher, buildReviewRequest, parseReview } from '../core/teacher.js';
 
 const KEY = 'freehands.claudeKey', MODEL = 'freehands.claudeModel', WS = 'freehands.claudeWorkspace';
 const get = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
@@ -44,4 +45,12 @@ export async function critique(work) {
 // Cheap check that the key works: a one-word reply.
 export async function testKey() {
   await call({ model: claudeSettings.model, max_tokens: 5, messages: [{ role: 'user', content: 'Reply with the word ok.' }] });
+}
+
+// The teacher's next plan, and the examiner's review of the route. See core/teacher.js.
+export async function askTeacher(state, opts) {
+  return parseTeacher(await call(buildTeacherRequest(state, { ...opts, model: claudeSettings.model })), state);
+}
+export async function askExaminer(state, opts) {
+  return parseReview(await call(buildReviewRequest(state, { ...opts, model: claudeSettings.model })));
 }

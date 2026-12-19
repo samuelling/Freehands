@@ -78,3 +78,12 @@ js/app.js     screens and the session runner
 Strokes are `{x, y, p, tx, ty, t, type}` arrays, which map one-to-one onto PencilKit's stroke points. Guides and feedback are lists of drawing primitives (`line`, `dot`, `ellipse`, `polyline`, `polygon`, `band`), so a native renderer only needs to draw those six shapes. Progress exports as JSON from the Workshop.
 
 All data lives in the browser's localStorage.
+
+## Teacher and examiner
+
+Two loops run at different speeds. The fast loop is the app's: a staircase per exercise sets difficulty rep by rep, offline. The slow loop is Claude's, between sessions (`js/core/teacher.js`):
+
+- **Teacher.** Reads a digest of the record (levels and trends per skill, stalls, follow-through on the last plan, recent studies and projects with reflections and critiques, the newest drawings) and its own notebook, then writes the next plan: drills with focus cues, a free study, optionally a studio project (existing, or a new brief it writes). It updates its notebook (diagnosis, goals, hypotheses, watch list) and can ask for drills the app cannot run yet. It may interleave lessons (any lesson whose earlier track lessons are started), but cannot change levels, time limits or scoring, or pass anything.
+- **Examiner.** Every few weeks, an independent review of the route against the Path's global goals. It sees the record and the history of plans but not the teacher's notebook. Its directives bind the teacher's next plans.
+
+Plans are checked against what the app can run; anything else is dropped and shown. Offline, a plan request waits and is sent on reconnect.

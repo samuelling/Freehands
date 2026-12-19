@@ -2,7 +2,8 @@ import { EXERCISES } from './core/exercises.js';
 import { CURRICULUM, TIERS, PATH } from './core/curriculum.js';
 import { PROJECTS, QUESTIONS, HABITS, projectById } from './core/studio.js';
 import { MODELS, liveLessons } from './core/critique.js';
-import { claudeSettings, critique, testKey } from './ui/claude.js';
+import { claudeSettings, critique, testKey, askTeacher, askExaminer } from './ui/claude.js';
+import * as T from './core/teacher.js';
 import { DEMOS, promptDemo } from './core/demos.js';
 import { WHY, WHY_STAGE, WHY_STEP, WHY_STUDIO } from './core/why.js';
 import { DemoPlayer } from './ui/demo.js';
@@ -29,6 +30,10 @@ function save() {
   }
 }
 
+// A project is either one of the fixed studio projects or one the teacher wrote.
+const projBy = id => projectById(id) || state.teacher?.projects?.find(p => p.id === id) || null;
+const today = () => new Date().toISOString().slice(0, 10);
+
 // ---------------------------------------------------------------- nav
 let view = 'today';
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
@@ -46,14 +51,16 @@ function show(v) {
   view = v;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'view-' + v));
-  ({ today: renderToday, curriculum: renderCurriculum, sketchbook: renderSketchbook, workshop: renderWorkshop })[v]();
+  ({ today: renderToday, curriculum: renderCurriculum, teacher: renderTeacher, sketchbook: renderSketchbook, workshop: renderWorkshop })[v]();
   window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------- Today
-let todayPlan = null;
+let todayPlan = null, useStandard = false;
 function renderToday() {
-  todayPlan = P.planSession(state);
+  const t = T.teacherOf(state);
+  const fromTeacher = teacherOn() && !useStandard && t.plan && !t.plan.used ? T.planSteps(state) : null;
+  todayPlan = fromTeacher || P.planSession(state);
   const nSessions = state.sessions.filter(s => s.done).length;
   const el = $('#view-today');
   const date = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
@@ -61,11 +68,12 @@ function renderToday() {
     <div class="hero">
       <div>
         <div class="muted small">${esc(date)}</div>
-        <h1>Today’s session${state.settings.unlockAll || state.settings.freezeLevel ? `<span class="banner-dbg">Testing: ${[state.settings.unlockAll && 'all lessons open', state.settings.freezeLevel && 'levels frozen'].filter(Boolean).join(' · ')}</span>` : ''}</h1>
-        <div class="muted">About 15 minutes. ${nSessions ? `Session ${nSessions + 1}.` : 'Your first session sets your starting levels.'}</div>
+        <h1>${fromTeacher ? 'Today, from your teacher' : 'Today’s session'}${state.settings.unlockAll || state.settings.freezeLevel ? `<span class="banner-dbg">Testing: ${[state.settings.unlockAll && 'all lessons open', state.settings.freezeLevel && 'levels frozen'].filter(Boolean).join(' · ')}</span>` : ''}</h1>
+        <div class="muted">${fromTeacher ? esc(t.plan.plan.headline) : `About 15 minutes. ${nSessions ? `Session ${nSessions + 1}.` : 'Your first session sets your starting levels.'}`}</div>
       </div>
       <div class="start-row"><button class="primary" id="start">Start session</button></div>
     </div>
+    ${teacherPanel(fromTeacher)}
     <ol class="steps">
       ${todayPlan.map((s, i) => `
         <li class="step">
@@ -73,6 +81,7 @@ function renderToday() {
           <div>
             <div class="what">${esc(s.title)}</div>
             <div class="why">${esc(s.kind === 'sketch' ? s.prompt.text : s.why)}</div>
+            ${s.teacher ? `<div class="tfocus">${esc(s.kind === 'sketch' ? s.why : s.focus ? 'Focus: ' + s.focus : '')}</div>` : ''}
           </div>
           <div class="reps">${s.reps ? s.reps + (EXERCISES[s.exercise]?.multiStroke ? ' sets' : ' reps') : s.prompt.minutes + ' min'}</div>
         </li>`).join('')}
@@ -94,14 +103,147 @@ function renderToday() {
     </div>`;
   el.querySelectorAll('.steps .thumb canvas').forEach(cv => mountDemo(cv, demoForStep(todayPlan[+cv.dataset.step])));
   const sp = $('#start-proj');
-  if (sp) sp.onclick = () => runProject(projectById(sp.dataset.proj));
+  if (sp) sp.onclick = () => runProject(projBy(sp.dataset.proj));
   const pc = el.querySelector('.studio canvas');
   if (pc) mountDemo(pc, promptDemo(pc.dataset.demo));
-  $('#start').onclick = () => runSession(todayPlan, { kind: 'session' });
+  $('#start').onclick = () => runSession(todayPlan, { kind: 'session', planId: fromTeacher ? t.plan.id : null });
+  bindTeacherControls(el);
+  const us = $('#use-std'); if (us) us.onclick = () => { useStandard = !useStandard; show('today'); };
+}
+
+// ---------------------------------------------------------------- Teacher
+// The teacher plans between sessions (core/teacher.js). On by default once a key is set.
+const teacherOn = () => state.settings.teacherOn !== false && claudeSettings.ready;
+let teacherBusy = '';
+function setTeacherStatus(msg) { teacherBusy = msg; document.querySelectorAll('.t-status').forEach(e => { e.textContent = msg; e.hidden = !msg; }); }
+
+function teacherPanel(fromTeacher) {
+  const t = T.teacherOf(state);
+  if (!claudeSettings.ready) return state.settings.teacherHint === false ? '' : `<div class="tpanel quiet"><p class="small muted">With your Claude API key (Workshop → Claude critique), a teacher can plan each session from your record and your drawings. Until then, sessions follow the Path.</p></div>`;
+  if (state.settings.teacherOn === false) return '';
+  const status = `<p class="t-status small" ${teacherBusy ? '' : 'hidden'}>${esc(teacherBusy)}</p>`;
+  if (fromTeacher) {
+    const pl = t.plan.plan, proj = pl.project && projBy(pl.project.id);
+    return `<div class="tpanel">
+      <p class="t-msg">${esc(pl.message)}</p>
+      ${pl.path_note ? `<p class="small muted">${esc(pl.path_note)}</p>` : ''}
+      ${proj ? `<div class="tproj"><div><div class="k">Studio project from your teacher</div><b>${esc(proj.title)}</b><div class="small muted">${esc(pl.project.why || proj.brief)}</div></div><button data-proj="${proj.id}">Start project</button></div>` : ''}
+      ${status}
+      <div class="t-actions"><button class="linkish" id="use-std">Use the standard session instead</button> · <button class="linkish" data-view-go="teacher">Notebook and route</button></div>
+    </div>`;
+  }
+  const pend = t.pending ? `<p class="small crit-q">Waiting to reach your teacher: the plan is written when you are back online.</p>` : '';
+  const err = t.lastError ? `<p class="small" style="color:var(--bad)">Last try failed: ${esc(t.lastError)}</p>` : '';
+  return `<div class="tpanel">
+    <p class="small">${t.plan ? 'You have done your teacher’s last plan.' : 'Your teacher has not planned a session yet.'} ${useStandard ? 'Showing the standard session.' : 'The standard session is below.'}</p>
+    <textarea class="t-note" placeholder="Anything your teacher should know? Time you have, what you want, what is not working. (optional)"></textarea>
+    <div class="btns"><button class="primary" data-t-plan>Ask your teacher for today’s plan</button>${useStandard && t.plan && !t.plan.used ? '<button id="use-std">Back to the teacher’s plan</button>' : ''}</div>
+    ${status}${pend}${err}
+  </div>`;
+}
+
+function bindTeacherControls(root) {
+  root.querySelectorAll('[data-t-plan]').forEach(b => b.onclick = () => { useStandard = false; runTeacher({ note: root.querySelector('.t-note')?.value.trim() || '' }); });
+  root.querySelectorAll('[data-t-review]').forEach(b => b.onclick = () => runTeacher({ reviewOnly: true }));
+  root.querySelectorAll('[data-view-go]').forEach(b => b.onclick = () => show(b.dataset.viewGo));
+  root.querySelectorAll('.tpanel [data-proj]').forEach(b => b.onclick = () => runProject(projBy(b.dataset.proj)));
+}
+
+// Asks the examiner first when a review is due, then the teacher. Offline, it waits.
+async function runTeacher({ note = '', reviewOnly = false, forceReview = false } = {}) {
+  const t = T.teacherOf(state);
+  if (!claudeSettings.ready || teacherBusy) return;
+  if (!isOnline()) { if (!reviewOnly) { t.pending = { note }; save(); } renderNet(); refreshTeacherViews(); return; }
+  try {
+    if (reviewOnly || forceReview || T.reviewDue(state)) {
+      setTeacherStatus('The examiner is reviewing your route…');
+      T.adoptReview(state, await askExaminer(state, { resolveProject: projBy })); save();
+    }
+    if (!reviewOnly) {
+      setTeacherStatus('Your teacher is reading your record and writing the next plan…');
+      T.adoptPlan(state, await askTeacher(state, { note, resolveProject: projBy }), note); save();
+      useStandard = false;
+      toast('Your teacher has written the next plan.' + (view !== 'today' ? ' <button id="toast-go">Open Today</button>' : ''), 7000);
+      const g = $('#toast-go'); if (g) g.onclick = () => { $('#toast').hidden = true; show('today'); };
+    }
+  } catch (e) {
+    if (!navigator.onLine && !reviewOnly) t.pending = { note };
+    t.lastError = e.message; save();
+    toast(`Teacher: ${esc(e.message)}`, 8000);
+  } finally {
+    setTeacherStatus('');
+    renderNet(); refreshTeacherViews();
+  }
+}
+function refreshTeacherViews() { if (sessEl.hidden && (view === 'today' || view === 'teacher' || view === 'curriculum')) show(view); }
+
+function renderTeacher() {
+  const el = $('#view-teacher'), t = T.teacherOf(state), nb = t.notebook, rv = t.reviews.at(-1);
+  const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+  const due = T.reviewDue(state);
+  const head = `<h1>Teacher</h1>
+    <p class="muted">Between sessions, your teacher reads your levels, your drawings and what you write, keeps a notebook, and plans the next session. An independent examiner checks the route against the Path’s goals every few weeks, without seeing the teacher’s notebook. Only measurement can pass a lesson; neither of them can.</p>`;
+  if (!claudeSettings.ready) { el.innerHTML = head + `<div class="tpanel"><p>Add your Claude API key in Workshop → Claude critique to turn the teacher on.</p></div>`; return; }
+  const pl = t.plan?.plan;
+  const planHtml = pl ? `<div class="tcard">
+      <div class="k">Plan of ${esc(t.plan.date)}${t.plan.used ? ' · done' : ' · up next'}</div><h2>${esc(pl.headline)}</h2>
+      <p>${esc(pl.message)}</p>
+      <ol class="tsteps">${pl.drills.map(d => { const l = CURRICULUM.tracks.flatMap(x => x.lessons).find(x => x.id === d.lesson);
+        return `<li><b>${esc(l?.name || d.lesson)}</b> · ${d.reps}${EXERCISES[l?.exercises?.[0]]?.multiStroke ? ' sets' : ' reps'}<div class="small">${esc(d.why)}</div>${d.focus ? `<div class="tfocus">Focus: ${esc(d.focus)}</div>` : ''}</li>`; }).join('')}
+        ${pl.study ? `<li><b>Free study:</b> ${esc(pl.study.subject)} · ${pl.study.minutes} min<div class="small">${esc(pl.study.focus)}</div><div class="tfocus">${esc(pl.study.why)}</div></li>` : ''}
+        ${pl.project ? `<li><b>Studio project:</b> ${esc(projBy(pl.project.id)?.title || '')}<div class="small">${esc(pl.project.why)}</div></li>` : ''}</ol>
+      ${pl.path_note ? `<p class="small"><b>On the path:</b> ${esc(pl.path_note)}</p>` : ''}
+      ${t.plan.note ? `<p class="small muted">You told the teacher: “${esc(t.plan.note)}”</p>` : ''}
+      ${t.plan.dropped?.length ? `<p class="small muted">Left out because the app cannot run them yet: ${esc(t.plan.dropped.join('; '))}.</p>` : ''}
+    </div>` : `<div class="tcard"><p>No plan yet.</p></div>`;
+  const talk = `<div class="tcard">
+      <div class="k">Talk to your teacher</div>
+      <textarea class="t-note" placeholder="Not that today, I have ten minutes, I want to draw people, the hatching drill feels pointless…"></textarea>
+      <div class="btns"><button class="primary" data-t-plan>Write a new plan</button><button data-t-review>Ask the examiner for a review now</button></div>
+      <p class="t-status small" ${teacherBusy ? '' : 'hidden'}>${esc(teacherBusy)}</p>
+      ${t.pending ? '<p class="small crit-q">A plan is waiting to be written when you are back online.</p>' : ''}
+      ${t.lastError ? `<p class="small" style="color:var(--bad)">Last try failed: ${esc(t.lastError)}</p>` : ''}
+      <label class="small chk"><input type="checkbox" id="t-on" ${state.settings.teacherOn !== false ? 'checked' : ''}> Let the teacher plan my sessions (off: sessions follow the Path)</label>
+    </div>`;
+  const nbHtml = nb ? `<div class="section-h"><h2>Notebook</h2></div>
+    <div class="tcard"><div class="k">Diagnosis</div><p>${esc(nb.diagnosis)}</p>
+      ${nb.goals.length ? `<div class="k">Goals</div><ul class="tgoals">${nb.goals.map(g => `<li><b>${esc(g.goal)}</b> <span class="badge b-open">${esc(g.horizon)}</span><div class="small muted">Met when: ${esc(g.evidence)}</div></li>`).join('')}</ul>` : ''}
+      ${nb.hypotheses.length ? `<div class="k">Testing</div><ul>${li(nb.hypotheses)}</ul>` : ''}
+      ${nb.watch.length ? `<div class="k">Watching</div><ul>${li(nb.watch)}</ul>` : ''}
+      ${nb.directives_response.length ? `<div class="k">Answering the examiner</div><ul>${nb.directives_response.map(d => `<li><b>${esc(d.directive)}</b><div class="small">${esc(d.action)}</div></li>`).join('')}</ul>` : ''}
+    </div>
+    ${nb.build_requests.length ? `<div class="tcard"><div class="k">Your teacher wants these built</div>
+      <p class="small muted">Drills the app cannot run yet. Copy them and bring them to Claude to have them built into Freehands.</p>
+      <ul>${nb.build_requests.map(b => `<li><b>${esc(b.title)}</b><div class="small">${esc(b.what)}</div><div class="small muted">${esc(b.why)}</div></li>`).join('')}</ul>
+      <button id="t-copy">Copy as a message</button></div>` : ''}` : '';
+  const verdictCls = { 'on track': 'b-mastered', drifting: 'b-current', stalled: 'b-locked' };
+  const rvHtml = `<div class="section-h"><h2>Examiner</h2></div>` + (rv ? `<div class="tcard">
+      <div class="k">Review of ${esc(rv.date)} <span class="badge ${verdictCls[rv.review.on_track]}">${esc(rv.review.on_track)}</span> <span class="badge b-open">stage ${rv.review.stage_estimate}</span></div>
+      <p>${esc(rv.review.assessment)}</p>
+      ${rv.review.keep.length ? `<div class="k">Keep</div><ul>${li(rv.review.keep)}</ul>` : ''}
+      ${rv.review.drift.length ? `<div class="k">Drift</div><ul>${li(rv.review.drift)}</ul>` : ''}
+      ${rv.review.neglected.length ? `<div class="k">Neglected</div><ul>${li(rv.review.neglected)}</ul>` : ''}
+      ${rv.review.directives.length ? `<div class="k">Directives to the teacher</div><ol>${li(rv.review.directives)}</ol>` : ''}
+      ${rv.review.student_note ? `<p class="small"><b>To you:</b> ${esc(rv.review.student_note)}</p>` : ''}
+    </div>` : `<div class="tcard"><p class="small muted">No review yet. The first comes after three plans, then every ${T.REVIEW_EVERY.plans} plans, ${T.REVIEW_EVERY.sessions} sessions or ${T.REVIEW_EVERY.days} days.</p></div>`)
+    + `<p class="small muted">${due ? 'A review is due: it runs before the next plan.' : ''}</p>`;
+  const hist = t.plans.length ? `<details class="thist"><summary>Route so far (${t.plans.length} plans, ${t.reviews.length} reviews)</summary><ol>
+      ${[...t.plans].reverse().map(e => `<li><b>${esc(e.date)}</b> ${esc(e.plan.headline)} <span class="small muted">· ${e.plan.drills.map(d => esc(d.lesson)).join(', ')}${e.plan.study ? ' · study: ' + esc(e.plan.study.subject) : ''} · ran ${state.sessions.filter(s => s.planId === e.id).length}×</span></li>`).join('')}
+    </ol></details>` : '';
+  el.innerHTML = head + planHtml + talk + nbHtml + rvHtml + hist;
+  bindTeacherControls(el);
+  $('#t-on').onchange = e => { state.settings.teacherOn = e.target.checked; save(); };
+  const cp = $('#t-copy');
+  if (cp) cp.onclick = async () => {
+    const txt = 'Freehands: my teacher wants these drills built.\n\n' + nb.build_requests.map(b => `${b.title}\n${b.what}\nWhy: ${b.why}`).join('\n\n');
+    try { await navigator.clipboard.writeText(txt); cp.textContent = 'Copied'; } catch { cp.textContent = 'Copy failed'; }
+  };
 }
 
 // ---------------------------------------------------------------- Curriculum
 function studioPanel() {
+  const tp = T.teacherOf(state).plan;
+  if (teacherOn() && !useStandard && tp && !tp.used && tp.plan.project) return '';
   const sug = P.suggestedProject(state);
   if (!sug) return '';
   const p = sug.project, h = P.projectHistory(state, p.id);
@@ -153,7 +295,9 @@ function renderCurriculum() {
     </div>`).join('');
   const ps = P.pathStatus(state);
   const trackOf = id => CURRICULUM.tracks.find(t => t.lessons.some(l => l.id === id));
-  const chip = l => { const t = trackOf(l.id), st = P.lessonStatus(state, t.id, l); return `<span class="lchip s-${st}"><i class="tier t${l.tier}"></i>${esc(l.name)}</span>`; };
+  const tplan = teacherOn() ? T.teacherOf(state).plan : null;
+  const inPlan = new Set(tplan ? tplan.plan.drills.map(d => d.lesson) : []);
+  const chip = l => { const t = trackOf(l.id), st = P.lessonStatus(state, t.id, l); return `<span class="lchip s-${st}${inPlan.has(l.id) ? ' in-plan' : ''}"><i class="tier t${l.tier}"></i>${esc(l.name)}</span>`; };
   const pathHtml = ps.stages.map(st => `
     <li class="stage ${st.id === ps.current ? 'cur' : st.id < ps.current ? 'done' : ''}">
       <div class="st-n">${st.id}</div>
@@ -163,7 +307,7 @@ function renderCurriculum() {
         ${whyHTML(WHY_STAGE[st.id], 'Why this stage?')}
         <div class="lchips">${st.lessonsFull.map(chip).join('')}</div>
         ${st.projects.map(id => {
-          const p = projectById(id), h = P.projectHistory(state, id);
+          const p = projBy(id), h = P.projectHistory(state, id);
           return `<div class="proj"><div><div class="k">Studio project</div><b>${esc(p.title)}</b>
             <div class="small muted">${esc(p.brief)}${h.length ? ` Made ${h.length}×, last on ${esc(h[h.length - 1].date)}.` : ''}</div></div>
             <button data-proj="${id}" class="${st.id === ps.current && !h.length ? 'primary' : ''}">${h.length ? 'Make again' : 'Start'}</button></div>`;
@@ -172,6 +316,7 @@ function renderCurriculum() {
   el.innerHTML = `
     <h1>Path</h1>
     <p class="muted">From first marks to your own work. Skills are drilled and measured every rep. Studio projects are where they become pictures, and you can start any of them now.</p>
+    ${tplan ? `<div class="tpanel"><div class="k">Your teacher’s route</div><p class="small">${esc(tplan.plan.path_note || tplan.plan.headline)}</p><p class="small muted">Lessons in the current plan are ringed below. The Path is the map; your teacher picks the way through it.</p></div>` : ''}
     <ol class="path">${pathHtml}</ol>
     <div class="section-h"><h2>All lessons</h2></div>
     <p class="muted">Open any lesson to watch it. Each one unlocks the next once your level holds across sessions.</p>
@@ -190,7 +335,7 @@ function renderCurriculum() {
     });
   });
   el.querySelectorAll('[data-try]').forEach(b => b.onclick = () => practise(b.dataset.try, 8));
-  el.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => runProject(projectById(b.dataset.proj)));
+  el.querySelectorAll('[data-proj]').forEach(b => b.onclick = () => runProject(projBy(b.dataset.proj)));
 }
 function practise(id, reps) {
   runSession([{ kind: 'practice', title: `Practice: ${EXERCISES[id].name}`, exercise: id, reps: EXERCISES[id].multiStroke ? Math.min(4, reps) : reps, adaptive: true,
@@ -216,9 +361,9 @@ function renderNet() {
 }
 $('#netpill').onclick = () => show('workshop');
 function workFor(x) {
-  if (x.id && projectById(x.id)) {
+  if (x.id && projBy(x.id)) {
     const h = P.projectHistory(state, x.id), i = h.indexOf(x);
-    return projectWork(x, projectById(x.id), i > 0 ? h[i - 1] : null);
+    return projectWork(x, projBy(x.id), i > 0 ? h[i - 1] : null);
   }
   return { kind: 'study', title: 'Free study', brief: x.prompt, stageId: P.pathStatus(state).current, final: x.thumb,
     answers: x.note ? { reflect: x.note } : {}, rating: x.rating };
@@ -227,7 +372,7 @@ let draining = false;
 async function drainQueue() {
   if (draining || !isOnline() || !claudeSettings.ready) return renderNet();
   const items = queued();
-  if (!items.length) return renderNet();
+  if (!items.length) { renderNet(); const tp = T.teacherOf(state).pending; if (tp && teacherOn()) runTeacher({ note: tp.note || '' }); return; }
   draining = true; renderNet();
   let done = 0;
   for (const x of items) {
@@ -236,6 +381,8 @@ async function drainQueue() {
     catch (e) { if (!navigator.onLine) break; toast(`A queued critique failed: ${esc(e.message)}`); break; }
   }
   draining = false; renderNet();
+  const tp = T.teacherOf(state).pending;
+  if (tp && teacherOn() && isOnline()) runTeacher({ note: tp.note || '' });
   if (done) { toast(`${done} critique${done > 1 ? 's' : ''} ready. <button id="toast-go">Open Sketchbook</button>`, 9000); $('#toast-go').onclick = () => { $('#toast').hidden = true; show('sketchbook'); }; if (view === 'sketchbook') show('sketchbook'); }
 }
 window.addEventListener('online', drainQueue);
@@ -314,7 +461,7 @@ function renderSketchbook() {
       : `<div class="empty">Nothing yet. Finish a session to add your first study.</div>`}`;
   bindDrills(el);
   el.querySelectorAll('[data-crit-proj]').forEach(btn => btn.onclick = async () => {
-    const proj = projectById(btn.dataset.critProj), h = P.projectHistory(state, proj.id), entry = h[h.length - 1];
+    const proj = projBy(btn.dataset.critProj), h = P.projectHistory(state, proj.id), entry = h[h.length - 1];
     const c = await askCritique(entry, btn.parentElement);
     if (c) { entry.critique = c; save(); bindDrills(el); }
   });
@@ -582,7 +729,7 @@ function waitFor(setup) {
   });
 }
 
-async function runSession(steps, { kind }) {
+async function runSession(steps, { kind, planId = null }) {
   S.cancel = false;
   const sid = 's' + Date.now();
   const used = new Set(), warmed = new Set();
@@ -603,7 +750,8 @@ async function runSession(steps, { kind }) {
     const go = await demoCard({
       kicker: `Step ${i + 1} of ${steps.length}`, title: step.title, make: demoForStep(step),
       text: step.kind === 'sketch' ? step.prompt.text : '',
-      note: step.kind === 'sketch' ? `${step.prompt.minutes} minutes. No hard stop.` : `${step.reps} ${ex?.multiStroke ? 'sets' : 'reps'} · ${step.why}`,
+      note: (step.kind === 'sketch' ? `${step.prompt.minutes} minutes. No hard stop.` : `${step.reps} ${ex?.multiStroke ? 'sets' : 'reps'} · ${step.why}`)
+        + (step.focus ? ` Focus: ${step.focus}` : step.teacher && step.kind === 'sketch' && step.why ? ` ${step.why}` : ''),
       why: whyFor(step),
     });
     if (go === 'cancel') { completed = false; break; }
@@ -613,8 +761,12 @@ async function runSession(steps, { kind }) {
 
   stopTimer();
   for (const id of used) P.recordSessionThreshold(state, id, sid);
-  if (kind === 'session') state.sessions.push({ sid, date: new Date().toISOString().slice(0, 10), done: completed, exercises: [...used] });
+  const drewStudy = state.sketches.some(x => x.sid === sid);
+  if (kind === 'session') state.sessions.push({ sid, date: new Date().toISOString().slice(0, 10), done: completed, exercises: [...used], ...(planId ? { planId } : {}) });
+  const tp = T.teacherOf(state).plan;
+  if (planId && tp && tp.id === planId && (completed || used.size > 1 || drewStudy)) tp.used = true;
   save();
+  const replan = kind === 'session' && teacherOn() && (completed || used.size > 1 || drewStudy);
   const nowMastered = CURRICULUM.tracks.flatMap(t => t.lessons.filter(l => l.status === 'live' && P.isMastered(state, l)));
   const newly = nowMastered.filter(l => !before.has(l.id));
 
@@ -644,6 +796,7 @@ async function runSession(steps, { kind }) {
   sessEl.hidden = true;
   document.body.style.overflow = '';
   show(view);
+  if (replan) runTeacher();
 }
 
 async function runDrills(step, sid, used, warmed) {
@@ -664,7 +817,7 @@ async function runDrills(step, sid, used, warmed) {
     pad.brush = ex.brush ? spec.brush : null;
     pad.clear(); pad.setGuides(spec.guides); pad.enabled = true;
     $('#s-fb').hidden = true;
-    setBrief(ex.name, spec.hint, `${k + 1} / ${step.reps} · level ${level.toFixed(1)}`);
+    setBrief(ex.name, step.focus ? `${spec.hint} · ${step.focus}` : spec.hint, `${k + 1} / ${step.reps} · level ${level.toFixed(1)}`);
     tools({ undo: ex.multiStroke, clear: ex.multiStroke, done: ex.multiStroke, skip: true, demo: !!DEMOS[id] });
     startTimer(spec.maxDur ?? spec.timeLimit);
 
