@@ -60,7 +60,7 @@ function renderToday() {
     <div class="hero">
       <div>
         <div class="muted small">${esc(date)}</div>
-        <h1>Today’s session</h1>
+        <h1>Today’s session${state.settings.unlockAll || state.settings.freezeLevel ? `<span class="banner-dbg">Testing: ${[state.settings.unlockAll && 'all lessons open', state.settings.freezeLevel && 'levels frozen'].filter(Boolean).join(' · ')}</span>` : ''}</h1>
         <div class="muted">About 15 minutes. ${nSessions ? `Session ${nSessions + 1}.` : 'Your first session sets your starting levels.'}</div>
       </div>
       <div class="start-row"><button class="primary" id="start">Start session</button></div>
@@ -121,7 +121,7 @@ function renderCurriculum() {
       <ul class="lessons">
         ${t.lessons.map(l => {
           const s = P.lessonStatus(state, t.id, l);
-          const label = { mastered: 'passed', current: 'current', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil', studio: 'in studio' }[s];
+          const label = { mastered: 'passed', current: 'current', open: 'open', locked: 'locked', soon: 'planned', 'needs-pen': 'needs Pencil', studio: 'in studio' }[s];
           const exId = l.exercises?.[0], ex = exId && EXERCISES[exId];
           const detail = ex ? `<b>Harder means:</b> ${esc(ex.ladder)} Pass when your level holds at ${ex.masteryLevel}+ for ${P.MASTERY_SESSIONS} sessions.`
             : esc(l.plan || '');
@@ -130,7 +130,7 @@ function renderCurriculum() {
             ${ex ? `<canvas class="demo sm"></canvas><div class="demo-cap sm"></div>` : ''}
             ${detail ? `<div class="plan">${detail}</div>` : ''}
             ${ex ? `<div class="bar"><i style="width:${Math.round(prog * 100)}%"></i></div>
-              <div class="btns"><button data-try="${exId}" ${ex.needsPen && !state.hasPen ? 'disabled' : ''}>Try it</button></div>` : ''}
+              <div class="btns"><button data-try="${exId}" ${ex.needsPen && !state.hasPen && !state.settings.unlockAll ? 'disabled' : ''}>Try it</button></div>` : ''}
           </details></li>`;
         }).join('')}
       </ul>
@@ -324,11 +324,12 @@ function renderWorkshop() {
       return `<div class="ex" data-ex="${ex.id}">
         <div class="row"><h3>${esc(ex.name)}</h3><span class="muted small">${st ? `level ${st.level.toFixed(2)} · threshold ${th.toFixed(2)} · ${st.trials.length} reps` : 'no reps yet'}</span></div>
         <div class="ladder"><b>Harder means:</b> ${esc(ex.ladder)}</div>
+        <label class="lvl">Start next practice at level <input type="range" min="0" max="12" step="0.5" value="${st ? (Math.round(st.level * 2) / 2) : 0}" data-lvl><output>${st ? st.level.toFixed(1) : '0.0'}</output></label>
         <canvas class="trace"></canvas>
         <div class="muted small">${log.length ? 'By session: ' + log.slice(-8).map(l => l.threshold.toFixed(1)).join(' → ') : 'Session thresholds appear here.'}
           ${ex.needsPen && !state.hasPen ? ' · needs Apple Pencil' : ''}</div>
         <div class="btns">
-          <button class="primary" data-act="practice" ${ex.needsPen && !state.hasPen ? 'disabled' : ''}>Practise 12 reps</button>
+          <button class="primary" data-act="practice" ${ex.needsPen && !state.hasPen && !state.settings.unlockAll ? 'disabled' : ''}>Practise 12 reps</button>
           <button data-act="reset">Reset</button>
         </div></div>`;
     }).join('')}</div>
@@ -340,6 +341,13 @@ function renderWorkshop() {
         ${[0.7, 0.75, 0.8, 0.85].map(v => `<option value="${v}">${Math.round(v * 100)}%</option>`).join('')}</select></label>
       <label>Auto-advance after feedback <input type="checkbox" id="set-auto"></label>
       <label>Apple Pencil detected <span class="muted">${state.hasPen ? 'yes' : 'not yet'}</span></label>
+    </div>
+
+    <div class="section-h"><h2>Testing</h2></div>
+    <div class="settings">
+      <div class="muted small">For trying things out on yourself. Turn these off to train normally; your staircases and history are kept either way.</div>
+      <label>Open every lesson (ignores locks and the Pencil requirement) <input type="checkbox" id="dbg-unlock"></label>
+      <label>Freeze levels (practice stays at the level you set; reps are scored but don't move the staircase) <input type="checkbox" id="dbg-freeze"></label>
     </div>
 
     <div class="section-h"><h2>Claude critique</h2></div>
@@ -385,6 +393,20 @@ function renderWorkshop() {
     save();
   };
   $('#set-auto').onchange = e => { state.settings.autoAdvance = e.target.checked; save(); };
+  $('#dbg-unlock').checked = !!state.settings.unlockAll;
+  $('#dbg-freeze').checked = !!state.settings.freezeLevel;
+  $('#dbg-unlock').onchange = e => { state.settings.unlockAll = e.target.checked; save(); renderWorkshop(); };
+  $('#dbg-freeze').onchange = e => { state.settings.freezeLevel = e.target.checked; save(); };
+  el.querySelectorAll('[data-lvl]').forEach(inp => {
+    const id = inp.closest('.ex').dataset.ex;
+    inp.oninput = () => { inp.nextElementSibling.textContent = (+inp.value).toFixed(1); };
+    inp.onchange = () => {
+      const st = P.getStair(state, id);
+      st.level = +inp.value; st.lastDir = 0;
+      state.exercises[id].levelSet = true; // used as is at the next practice, no warm-start
+      save();
+    };
+  });
   $('#net-mode').value = state.settings.online === false ? 'off' : 'on';
   const nq = queued().length;
   $('#net-state').textContent = `${navigator.onLine ? 'This device is online.' : 'This device has no connection.'} The app itself works either way.${nq ? ` ${nq} critique${nq > 1 ? 's' : ''} queued.` : ''}`;
@@ -610,8 +632,10 @@ async function runDrills(step, sid, used, warmed) {
     const id = step.exercise || step.exercises[Math.floor(Math.random() * step.exercises.length)];
     const ex = EXERCISES[id];
     const st = P.getStair(state, id);
-    if (step.adaptive && !warmed.has(id)) { if (st.trials.length) st.warmStart(1.5); warmed.add(id); }
-    const level = step.adaptive ? st.level : Math.max(0, st.threshold() - 1.5);
+    // Debug: a level you set by hand is used as is (no warm-start), and a frozen level never moves.
+    const frozen = !!state.settings.freezeLevel, rec = state.exercises[id];
+    if (step.adaptive && !warmed.has(id)) { if (rec?.levelSet) delete rec.levelSet; else if (st.trials.length && !frozen) st.warmStart(1.5); warmed.add(id); }
+    const level = step.adaptive || frozen ? st.level : Math.max(0, st.threshold() - 1.5);
     const spec = ex.generate(level, pad.W, pad.H, { hand: state.settings.hand });
     window.__freehandsSpec = spec; // for automated tests
 
@@ -642,7 +666,7 @@ async function runDrills(step, sid, used, warmed) {
     }
 
     const result = ex.score(pad.strokes, spec);
-    if (step.adaptive) {
+    if (step.adaptive && !frozen) {
       st.update(result.pass, { session: sid, err: +(+result.err).toFixed(4), kind: step.kind });
       used.add(id);
     }
@@ -650,7 +674,7 @@ async function runDrills(step, sid, used, warmed) {
     pad.enabled = false;
     pad.setFeedback({ overlay: result.overlay, pointDev: ex.multiStroke ? null : result.pointDev });
     const fb = $('#s-fb');
-    const next = step.adaptive ? (result.pass ? 'harder next' : 'easier next') : 'warm-up';
+    const next = frozen ? 'level frozen' : step.adaptive ? (result.pass ? 'harder next' : 'easier next') : 'warm-up';
     fb.innerHTML = `<div class="verdict ${result.pass ? 'pass' : 'miss'}">${result.pass ? '✓ Pass' : '✗ Miss'} <span class="muted small">· ${next}</span></div>
       <div class="chips">${result.metrics.map(m => `<span class="chip ${m.info ? 'info' : m.ok ? '' : 'no'}">${esc(m.label)}: ${esc(m.value)}</span>`).join('')}</div>
       <div class="tap">Tap to continue</div>`;

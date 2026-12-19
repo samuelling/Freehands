@@ -63,24 +63,26 @@ export function masteryProgress(state, lesson) {
 }
 
 const lessonById = id => CURRICULUM.tracks.flatMap(t => t.lessons).find(l => l.id === id);
-const prereqsMet = (state, l) => (l.requires || []).every(id => isMastered(state, lessonById(id)));
+// Debug: settings.unlockAll opens every live lesson (no prerequisites, no Pencil requirement).
+const open = state => !!state.settings?.unlockAll;
+const prereqsMet = (state, l) => open(state) || (l.requires || []).every(id => isMastered(state, lessonById(id)));
 
 // First live, unmastered lesson in a track that you are able to do right now
 // (skips pen-only lessons without a pen, and lessons whose prerequisites are not passed).
 export function currentLesson(state, trackId) {
   const track = CURRICULUM.tracks.find(t => t.id === trackId);
-  const usable = track.lessons.filter(l => l.status === 'live' && !l.studio && (!l.needsPen || state.hasPen) && prereqsMet(state, l));
+  const usable = track.lessons.filter(l => l.status === 'live' && !l.studio && (!l.needsPen || state.hasPen || open(state)) && prereqsMet(state, l));
   return usable.find(l => !isMastered(state, l)) || usable[usable.length - 1] || null;
 }
 
 export function lessonStatus(state, trackId, lesson) {
   if (lesson.status !== 'live') return 'soon';
   if (lesson.studio) return 'studio';
-  if (lesson.needsPen && !state.hasPen) return 'needs-pen';
+  if (lesson.needsPen && !state.hasPen && !open(state)) return 'needs-pen';
   if (isMastered(state, lesson)) return 'mastered';
   if (!prereqsMet(state, lesson)) return 'locked';
   const cur = currentLesson(state, trackId);
-  return cur && cur.id === lesson.id ? 'current' : 'locked';
+  return cur && cur.id === lesson.id ? 'current' : open(state) ? 'open' : 'locked';
 }
 
 // Today's guided session: warm-up → hand → seeing → technique or form → review → free study.
